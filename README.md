@@ -9,6 +9,7 @@ The more obscure your stops, the higher your score.
 
 - Everyone gets the same pair each day. You can also play a random pair, or make your own and share the link.
 - Each stop needs evidence on Wikipedia. The game checks links, names, defining traits and articles that discuss both subjects. It shows the passages behind each connection.
+- The final connection needs stronger evidence. A defining trait, an opening link, repeated discussion or links in both directions can win the game. This applies whether the game finishes automatically or you type the destination.
 - Points come from how rarely people look a stop up. Countries, states, big cities and dates don't count.
 - You get 45 seconds a photo, five photos and three kittens. A wrong guess sends a kitten to sleep.
 - Or play in peace, with no timer, no photo limit and no way to lose. You can also carry on in peace after losing.

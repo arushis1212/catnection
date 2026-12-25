@@ -15,7 +15,9 @@ const EXTRA_ROUTE_SLACK = 12
 /** Combines what is already known about a pair with another mention of it. */
 function strengthen(known, found) {
   if (!known) return found
-  const closest = found.cost < known.cost ? found : known
+  const sameStrength = Boolean(known.isPassing) === Boolean(found.isPassing)
+  const preferFound = sameStrength ? found.cost < known.cost : known.isPassing
+  const closest = preferFound ? found : known
   const isMutual = known.isMutual || known.article !== found.article
   const bonus = isMutual && !known.isMutual ? MUTUAL_BONUS : 0
   return { ...closest, isMutual, cost: Math.max(MIN_LINK_COST, closest.cost - bonus) }
@@ -34,10 +36,10 @@ export function buildGraph(pages, otherNames = new Map(), descriptions = new Map
     neighbours.get(a).set(b, evidence)
   }
   for (const page of pages) {
-    for (const { target: name, before, label, after, cost = UNKNOWN_LINK_COST } of page.links) {
+    for (const { target: name, before, label, after, cost = UNKNOWN_LINK_COST, isPassing } of page.links) {
       const target = realTitle.get(name) ?? name
       if (target === page.title) continue
-      const found = { article: page.title, before, label, after, cost, isMutual: false }
+      const found = { article: page.title, before, label, after, cost, isMutual: false, isPassing }
       const evidence = strengthen(neighbours.get(page.title)?.get(target), found)
       connect(page.title, target, evidence)
       connect(target, page.title, evidence)
@@ -46,6 +48,9 @@ export function buildGraph(pages, otherNames = new Map(), descriptions = new Map
   const described = new Map([...pages.map((p) => [p.title, p.description ?? '']), ...descriptions])
   return { neighbours, described }
 }
+
+/** A one-off aside can support a chosen stop. The final hop needs a closer tie. */
+export const canFinish = (link) => Boolean(link && (!link.isPassing || link.isMutual))
 
 /** People, companies and works are capitalised mid-sentence; plain words are not. */
 function isNamed({ neighbours }, title) {
@@ -76,9 +81,10 @@ function listCandidates(graph, from, to, allowed) {
   const { hop, stop } = createJudge(graph)
   const near = (title) => [...(neighbours.get(title)?.keys() ?? [])].filter((t) => t !== from && t !== to && allowed(t))
   const startCost = new Map(near(from).map((p) => [p, hop(from, p) + stop(p)]))
-  const endCost = new Map(near(to).map((q) => [q, hop(q, to) + stop(q)]))
+  const finishers = near(to).filter((q) => canFinish(neighbours.get(to).get(q)))
+  const endCost = new Map(finishers.map((q) => [q, hop(q, to) + stop(q)]))
 
-  const direct = neighbours.get(from)?.has(to) ? [{ middles: [], cost: 0 }] : []
+  const direct = canFinish(neighbours.get(from)?.get(to)) ? [{ middles: [], cost: 0 }] : []
   const one = [...startCost].filter(([p]) => endCost.has(p))
     .map(([p, cost]) => ({ middles: [p], cost: cost + hop(p, to) }))
   const two = [...startCost].flatMap(([p, cost]) => near(p).filter((q) => endCost.has(q))

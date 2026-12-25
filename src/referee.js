@@ -1,7 +1,7 @@
 import { whyTooBroad } from './broad.js'
-import { findMention, namesOf } from './mentions.js'
+import { findMention, findStrongMention, namesOf } from './mentions.js'
 import { pointsFor } from './points.js'
-import { buildGraph } from './routes.js'
+import { buildGraph, canFinish } from './routes.js'
 import { findSharedLink, normalizeTitle, readArticle } from './wikitext.js'
 
 const MEANINGS_TO_READ = 12
@@ -33,8 +33,8 @@ function noteLink(page, other) {
   return found && { article: page.title, before: found.before, label: found.label, after: found.after }
 }
 
-function mention(page, other) {
-  const found = findMention(page, other)
+function mention(page, other, find = findMention) {
+  const found = find(page, other)
   return found && { article: page.title, ...found }
 }
 
@@ -43,6 +43,12 @@ const findName = (a, b) => mention(a, b) || mention(b, a)
 
 /** What ties two articles together: a link either way, in the text or beside it, or a mention. */
 const articleTie = (a, b) => findLink(a, b) || findName(a, b)
+
+function finishTie(a, b) {
+  const link = sentenceLink(a, b)
+  if (canFinish(link)) return link
+  return mention(a, b, findStrongMention) || mention(b, a, findStrongMention)
+}
 
 /** Decides whether a typed stop connects to where the player is now. */
 export function createReferee(wiki) {
@@ -56,23 +62,25 @@ export function createReferee(wiki) {
     return titles.map((t) => opened.get(t) ?? { ...study({ title: t, aliases: [], links: [] }), isMissing: true })
   }
 
-  async function characterTie(a, b) {
+  async function characterTie(a, b, check = articleTie) {
     for (const [work, other] of [[a, b], [b, a]]) {
       if (!work.character || work.character === other.title) continue
       const [character] = await open([work.character])
       if (character.isMissing || character.title === other.title || character.title === work.title) continue
-      const proof = articleTie(character, other)
+      const proof = check(character, other)
       if (proof) return proof
     }
     return null
   }
 
   const checked = new Map()
-  async function findTie(a, b) {
+  async function findTie(a, b, finishing = false) {
     if (a.isMissing || b.isMissing) throw new Error('Wikipedia couldn’t load both articles. Try again.')
-    const key = [a.title, b.title].sort().join('|')
+    const key = [a.title, b.title].sort().concat(finishing).join('|')
     if (checked.has(key)) return checked.get(key)
-    const proof = articleTie(a, b) || await characterTie(a, b) || await sharedTie(a, b)
+    const check = finishing ? finishTie : articleTie
+    let proof = check(a, b) || await characterTie(a, b, check)
+    if (!proof && !finishing) proof = await sharedTie(a, b)
     checked.set(key, proof)
     return proof
   }
@@ -101,8 +109,8 @@ export function createReferee(wiki) {
     const links = candidates.filter((page) => findLink(current, page))
     const mentions = candidates.filter((page) => !links.includes(page) && findName(current, page))
     const connected = [...links, ...mentions]
-    const best = connected.find((page) => page.title === end.title)
-      ?? connected.find((page) => articleTie(page, end)) ?? connected[0]
+    const best = connected.find((page) => page.title === end.title && finishTie(current, end))
+      ?? connected.find((page) => page.title !== end.title && finishTie(page, end)) ?? connected[0]
     if (best) return best.title
     for (const page of candidates) {
       if (await characterTie(current, page)) return page.title
@@ -122,7 +130,8 @@ export function createReferee(wiki) {
     const reason = isDestination ? null : whyTooBroad(title)
     if (reason) return { kind: 'refused', title, reason }
     const [current, page, end] = await open([here, title, game.to.title])
-    const leg = await findTie(current, page)
+    const leg = await findTie(current, page, isDestination)
+    if (isDestination && !leg && await findTie(current, page)) return { kind: 'refused', title, reason: 'weak' }
     if (!leg && isExact && !isDestination && !title.endsWith(')') && guess.toLowerCase() === title.toLowerCase()) {
       const alternatives = (await wiki.otherMeanings(title)).filter((meaning) => meaning !== title)
       const alternative = await pickMeaning(game, here, alternatives)
@@ -131,7 +140,7 @@ export function createReferee(wiki) {
     if (!leg) return { kind: 'miss', title, here }
     if (isDestination) return { kind: 'arrival', title, arrival: leg }
 
-    const arrival = await findTie(page, end)
+    const arrival = await findTie(page, end, true)
     const { image, description, views } = page.card ?? (await wiki.describe([title])).get(title)
     return { kind: 'stop', stop: { title, image, description, points: pointsFor(views), leg }, arrival }
   }

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildGraph, findRoutes } from '../src/routes.js'
 import { isTooBroad } from '../src/broad.js'
+import { extractLinks } from '../src/wikitext.js'
 
 const page = (title, ...targets) => ({
   title, aliases: [], links: targets.map((target) => ({ target, before: '', label: target, after: '' })),
@@ -19,6 +20,17 @@ test('finds a direct connection in either direction', () => {
 
 test('finds a shared neighbour', () => {
   assert.deepEqual(titles(findRoutes(buildGraph([page('A', 'M'), page('B', 'M')]), 'A', 'B')), [['A', 'M', 'B']])
+})
+
+test('suggested routes allow an aside along the way but need stronger evidence to finish', () => {
+  const aside = (title, target) => ({ ...page(title), links: extractLinks(`A subject.\n== History ==\nThey visited [[${target}]].`) })
+  const pages = [page('A', 'B'), aside('B', 'C'), page('C', 'D')]
+  const graph = buildGraph(pages)
+  assert.deepEqual(titles(findRoutes(graph, 'B', 'C')), [])
+  assert.deepEqual(titles(findRoutes(graph, 'A', 'C')), [])
+  assert.deepEqual(titles(findRoutes(graph, 'A', 'D')), [['A', 'B', 'C', 'D']])
+  const mutual = buildGraph([aside('B', 'C'), aside('C', 'B')])
+  assert.deepEqual(titles(findRoutes(mutual, 'B', 'C')), [['B', 'C']])
 })
 
 test('finds three and four degree routes', () => {

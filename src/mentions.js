@@ -93,3 +93,34 @@ function definingMention(article, names) {
 export const findMention = (article, { names, everydayNames }) =>
   findPassage(article, names, 1) ?? definingMention(article, everydayNames)
     ?? findPassage(article, everydayNames, MENTIONS_OF_EVERYDAY_WORDS)
+
+/** For a finish, repeated uses of the actual name must occur in separate
+ * sentences. Plurals and redirects can have unrelated meanings. */
+export function findStrongMention(article, { title, names, everydayNames }) {
+  const all = [...names, ...everydayNames]
+  const definition = definingMention(article, all)
+  if (definition) return definition
+  const name = title.replace(/\s*\([^()]*\)$/, '')
+  const forms = all.filter((form) => form.toLowerCase() === name.toLowerCase())
+  if (!forms.length) return null
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}\\p{S}])(?:${forms.map(escapePattern).join('|')})(?![\\p{L}\\p{N}\\p{S}])`, 'u')
+  // Repeating a different linked name (even later, without the link)
+  // doesn't establish a connection to each word inside that name.
+  const longerNames = new Map()
+  for (const { label } of article.links) {
+    if (label.length <= name.length) continue
+    const part = pattern.exec(label)
+    if (part) longerNames.set(label, part.index)
+  }
+  const phrases = [...longerNames]
+  let first = null
+  let count = 0
+  for (const text of article.sentences) {
+    const match = pattern.exec(text)
+    if (!match) continue
+    if (phrases.some(([label, offset]) => text.startsWith(label, match.index - offset))) continue
+    first ??= quote(text, match)
+    if (++count === MENTIONS_OF_EVERYDAY_WORDS) return first
+  }
+  return null
+}

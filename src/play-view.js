@@ -15,6 +15,7 @@ const REFUSALS = {
   date: 'Dates are off limits, because they connect to everything. Think smaller!',
   topic: 'That’s a bit too broad. Try something more specific.',
   sad: 'Let’s keep this one cheerful. Try something else.',
+  weak: 'You need a closer connection to finish. Try another stop. Your kittens are safe.',
 }
 
 const photos = (n) => `${n} ${n === 1 ? 'photo' : 'photos'}`

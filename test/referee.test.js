@@ -229,7 +229,47 @@ test('a third article can supply proof when both subjects are linked in a senten
   assert.equal(call.stop.leg.article, recipe.title)
 })
 
-test('the same evidence finishes a line automatically or when the destination is typed', async () => {
+test('a defining trait can finish a line automatically or when the destination is typed', async () => {
+  const start = article('Nest', 'A [[cardinal]] builds a nest.')
+  const bird = article('Cardinal', 'The cardinal is a bright red songbird.')
+  const end = article('Red', 'Red is a color. Rubies are red. A red light signals stop.')
+  const auto = await judge(start, [bird], bird.title, {}, { end })
+  const manual = await judge(bird, [], end.title, {}, { end })
+  assert.equal(manual.kind, 'arrival')
+  assert.equal(auto.arrival.label, 'red')
+  assert.deepEqual(auto.arrival, manual.arrival)
+})
+
+test('a passing mention keeps the line open, even if the player then types the destination', async () => {
+  const film = article('Shrek', 'The film stars [[Shrek (character)|Shrek]].')
+  const character = article('Shrek (character)', 'Shrek is a large, green-skinned ogre.')
+  const green = article('Green', 'Green is a color. Leaves are green. Light can be green.\n== Pigments ==\nGreen earth is a natural pigment used since the time of the [[Roman Empire]].')
+  const end = article('Roman Empire', 'The Greens competed in chariot races. Fans cheered for the greens.')
+  const auto = await judge(film, [character, green], green.title, {}, { end })
+  assert.equal(auto.stop.leg.label, 'green')
+  assert.equal(auto.arrival, null)
+  const manual = await judge(green, [], end.title, {}, { end })
+  assert.deepEqual(manual, { kind: 'refused', title: end.title, reason: 'weak' })
+})
+
+test('a full name must recur in separate sentences, beyond lists and incidental references', async () => {
+  const end = article('Silver Lake', 'A small lake.')
+  const aside = 'The silver mine closed. The lake dried up.\n== History ==\nThey visited [[Silver Lake]] and left Silver Lake the same day.'
+  const list = '\n* Silver Lake\n* Silver Lake\n* Silver Lake'
+  const check = (text) => judge(article('Village', text), [], end.title, {}, { end })
+  assert.equal((await check(aside + list)).reason, 'weak')
+  assert.equal((await check(aside + ' Silver Lake supplies the village with water.')).kind, 'arrival')
+  assert.equal((await check('Visitors drove past Silver Lake.')).reason, 'weak')
+  assert.equal((await check('The village overlooks Silver Lake. Silver Lake supplies water. Boats cross Silver Lake.')).kind, 'arrival')
+})
+
+test('repeating a longer linked name does not make each word a winning connection', async () => {
+  const end = article('Green', 'Green is a color. Leaves are green. Light can be green.')
+  const story = article('Story', 'The hero fights the [[Green Giant]]. The Green Giant escapes. The Green Giant returns.')
+  assert.equal((await judge(story, [], end.title, {}, { end })).reason, 'weak')
+})
+
+test('a shared source alone can prove a stop but cannot complete a line', async () => {
   const start = article('Bakery', 'We use [[oats]].')
   const oats = article('Oats', 'A cereal grain.')
   const honey = article('Honey', 'Bees produce it.')
@@ -237,9 +277,11 @@ test('the same evidence finishes a line automatically or when the destination is
   const options = { end: honey, sources: [recipe] }
   const auto = await judge(start, [oats], 'Oats', {}, options)
   const manual = await judge(oats, [], 'Honey', {}, options)
-  assert.equal(manual.kind, 'arrival')
-  assert.equal(auto.arrival.article, recipe.title)
-  assert.deepEqual(auto.arrival, manual.arrival)
+  assert.equal(auto.kind, 'stop')
+  assert.equal(auto.arrival, null)
+  assert.equal(manual.reason, 'weak')
+  const middle = await judge(oats, [honey], 'Honey', {}, { sources: [recipe] })
+  assert.equal(middle.stop.leg.article, recipe.title)
 })
 
 test('a shared name needs supporting context in both passages', async () => {
@@ -255,12 +297,14 @@ test('a shared name needs supporting context in both passages', async () => {
 test('a missing article or a failed evidence search is retryable, never a lost life', async () => {
   const here = article('Guitar', 'A stringed instrument.')
   await assert.rejects(judge(here, [], 'Orchestra'), /Try again/)
-  const game = createGame(here, END)
+  const target = article('Piano', 'A keyboard instrument.')
+  const game = createGame(here, target)
   const source = article('Music', 'A [[guitar]] plays at the [[end]].')
   let searches = 0
   const referee = createReferee({
     lookup: async () => ({ title: END.title, isExact: true }),
-    fetchPages: async () => [here, END],
+    fetchPages: async () => [here, END, target],
+    describe: async () => new Map([[END.title, {}]]),
     sharedSources: async () => {
       searches += 1
       if (searches === 1) throw new Error('Busy')
@@ -268,8 +312,8 @@ test('a missing article or a failed evidence search is retryable, never a lost l
     },
   })
   await assert.rejects(referee(game, END.title), /Busy/)
-  assert.equal((await referee(game, END.title)).kind, 'arrival')
-  assert.equal((await referee(game, END.title)).kind, 'arrival')
+  assert.equal((await referee(game, END.title)).kind, 'stop')
+  assert.equal((await referee(game, END.title)).kind, 'stop')
   assert.equal(searches, 2)
 })
 

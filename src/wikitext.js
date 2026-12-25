@@ -237,10 +237,39 @@ function sentencesIn(prose) {
   })
 }
 
+// Count the complete name in distinct sentences. Counting each word of a
+// multiword title separately makes a single historical aside look important.
+const searchable = (text) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+
+function repeatedInProse(sentences) {
+  const prose = sentences.filter(({ isListItem }) => !isListItem)
+    .map(({ sentence }) => searchable(tidy(sentence))).join('\n')
+  const repeated = new Map()
+  return (target) => {
+    if (!repeated.has(target)) {
+      const name = searchable(target)
+      const first = prose.indexOf(name)
+      const next = first < 0 ? -1 : prose.indexOf('\n', first)
+      repeated.set(target, next >= 0 && prose.includes(name, next))
+    }
+    return repeated.get(target)
+  }
+}
+
 export function extractLinks(wikitext) {
   const { prose } = dissect(wikitext)
   const wordCounts = countWords(prose)
-  return sentencesIn(prose).flatMap((found) => linksInSentence(found, wordCounts))
+  const sentences = sentencesIn(prose)
+  const repeated = repeatedInProse(sentences)
+  return sentences.flatMap((found, index) => {
+    const links = linksInSentence(found, wordCounts)
+    const opening = found.isIntro && index < 2 && !found.isListItem
+      && !isEnumeration(found.sentence, [...found.sentence.matchAll(LINK)])
+    return links.map((link) => {
+      if (opening || (!found.isListItem && repeated(link.target))) return link
+      return { ...link, isPassing: true }
+    })
+  })
 }
 
 /** The first thing each line links to, which on a page of meanings is what the line is about. */
@@ -250,13 +279,15 @@ export const firstLinks = (wikitext) => [...new Set(dissect(wikitext).prose.spli
 /** What a reader sees: the sentences, and the notes beside them with their links. */
 export function readArticle(wikitext) {
   const { prose, factBoxes, otherBlocks, seeAlso } = dissect(wikitext)
+  const passages = sentencesIn(prose)
   const notes = [
+    ...passages.filter((p) => p.isListItem).map((p) => p.sentence),
     ...factBoxes.flatMap((block) => notesIn(block, { hasLabels: true })),
     ...otherBlocks.flatMap((block) => notesIn(block, { hasLabels: false })),
     ...notesIn(seeAlso, { hasLabels: false }).map((note) => `See also: ${note}`),
   ]
   return {
-    sentences: sentencesIn(prose).map(({ sentence }) => tidy(sentence).trim()),
+    sentences: passages.filter((p) => !p.isListItem).map(({ sentence }) => tidy(sentence).trim()),
     notes: notes.map((note) => tidy(note).trim()),
     noteLinks: notes.flatMap((sentence) => linksInSentence({ sentence }, new Map())),
   }
