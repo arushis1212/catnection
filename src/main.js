@@ -35,7 +35,7 @@ async function deal(wiki, from, to) {
 }
 
 /** Shows the pair straight away, then starts once the photos arrive. */
-async function start(wiki, findPair, onReady, retry) {
+async function start(wiki, findPair, onReady, onFail) {
   const { signal } = requests
   try {
     const [from, to] = await findPair()
@@ -44,11 +44,15 @@ async function start(wiki, findPair, onReady, retry) {
   } catch (error) {
     if (signal.aborted) return
     console.error(error)
-    ui.ready.hidden = true
-    say(error.message, true)
-    ui.done.replaceChildren(button('Try again', retry, true))
-    ui.done.hidden = false
+    onFail(error)
   }
+}
+
+function offerRetry(error, retry) {
+  ui.ready.hidden = true
+  say(error.message, true)
+  ui.done.replaceChildren(button('Try again', retry, true))
+  ui.done.hidden = false
 }
 
 function showDealing(from, to, label) {
@@ -86,7 +90,10 @@ function openDaily() {
   const saved = loadDaily(day)
   if (saved) return play(saved, true)
   showDealing(from, to, label)
-  return start(wiki, async () => [from, to], play, openDaily)
+  // The day can start without photos, with letters in the frames. That keeps a slow Wikipedia
+  // from spoiling it, and search engines never get the photos: Wikipedia keeps robots out of them.
+  const playWithoutPhotos = () => play(createGame({ title: from }, { title: to }))
+  return start(wiki, async () => [from, to], play, playWithoutPhotos)
 }
 
 /** `kind` says where the pair came from: a challenge link, the random button or the form. */
@@ -110,7 +117,7 @@ function openGame(from, to, { kind, tab }) {
       onAnswer: () => go(addressFor(game.from.title, game.to.title)),
       onNext: openRandom,
     })
-  }, () => openGame(from, to, { kind, tab }))
+  }, (error) => offerRetry(error, () => openGame(from, to, { kind, tab })))
 }
 
 function openRandom() {
