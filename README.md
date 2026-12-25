@@ -1,9 +1,9 @@
-# Wikillion
+# Catnection
 
-A daily game with kittens. Get from one thing to another by naming what connects them, with Wikipedia as the referee.
+Catnection is a free daily browser game with kittens. Get from one thing to another, like JFK to matcha, by naming what connects them, with Wikipedia as the referee.
 The more obscure your stops, the higher your score.
 
-**Play it:** https://wikillion.vercel.app
+**Play it:** https://catnection.vercel.app
 
 ## How it works
 
@@ -19,4 +19,8 @@ There is nothing to install or build.
 - `npm start`, then open http://localhost:4173
 - `npm test` runs the tests
 
+The text file with a long name in the main folder is a public key for [IndexNow](https://www.indexnow.org), which tells Bing and others when the page changes.
+
 Quotes and photos shown in the game come live from Wikipedia. Text is under CC BY-SA 4.0.
+Visits and results are counted with Vercel Web Analytics, without cookies. It never sees what people type.
+Catnection isn't affiliated with Wikipedia, the Wikimedia Foundation or Krillion.

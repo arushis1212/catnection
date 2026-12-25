@@ -20,11 +20,18 @@ export function markTab(active) {
   for (const id of ['daily', 'random', 'custom']) ui[id].setAttribute('aria-pressed', String(id === active))
 }
 
+/** Swaps the kitten in the basket, and leaves it alone if the mood is the same. */
+export function showMood(mood) {
+  if (ui.mascot.dataset.mood === mood) return
+  ui.mascot.dataset.mood = mood
+  ui.mascot.replaceChildren(drawBasket(mood))
+}
+
 export function clearLives() {
   ui.lives.replaceChildren()
   ui.lives.removeAttribute('role')
   ui.lives.removeAttribute('aria-label')
-  ui.mascot.replaceChildren(drawBasket('happy'))
+  showMood('happy')
 }
 
 /** Clears everything a previous game or answer left behind. */

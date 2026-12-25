@@ -3,13 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Wikillion</title>
-  <meta name="description" content="A daily game: get from one thing to another by naming what connects them. The more obscure, the better.">
+  <!-- Keeps the two things in a challenge link out of the headers sent with other requests. -->
+  <meta name="referrer" content="strict-origin">
+  <title>Catnection: a daily Wikipedia connection game</title>
+  <meta name="description" content="Get from JFK to matcha by naming what connects them. A free daily browser game with kittens, where Wikipedia checks every link and obscure answers win.">
   <!-- What chat apps show for a link. There is no og:url on purpose: some apps would swap a challenge link for the home page. -->
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Wikillion: A daily game with kittens">
+  <meta property="og:title" content="Catnection: A daily game with kittens">
   <meta property="og:description" content="Get from one thing to another by naming what connects them. How obscure can you go?">
-  <meta property="og:image" content="https://wikillion.vercel.app/art/share.jpg">
+  <meta property="og:image" content="https://catnection.vercel.app/art/share.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Kittens under a clothesline of photos that read JFK, a question mark, and matcha">
@@ -19,29 +21,85 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Delius&family=Grandstander:wght@600;800&display=swap">
   <link rel="stylesheet" href="style.css">
+  <link rel="preload" as="image" type="image/webp" href="art/yard-tall.webp" media="(orientation: portrait)" fetchpriority="high">
+  <link rel="preload" as="image" type="image/webp" href="art/hills-tall.webp" media="(orientation: portrait)" fetchpriority="high">
+  <link rel="preload" as="image" type="image/webp" href="art/yard-wide.webp" media="(orientation: landscape)" fetchpriority="high">
+  <link rel="preload" as="image" type="image/webp" href="art/hills-wide.webp" media="(orientation: landscape)" fetchpriority="high">
+  <link rel="modulepreload" href="src/art.js">
+  <link rel="modulepreload" href="src/broad-titles.js">
+  <link rel="modulepreload" href="src/broad.js">
+  <link rel="modulepreload" href="src/clock.js">
+  <link rel="modulepreload" href="src/closeness.js">
+  <link rel="modulepreload" href="src/daily.js">
+  <link rel="modulepreload" href="src/dom.js">
+  <link rel="modulepreload" href="src/game.js">
+  <link rel="modulepreload" href="src/line-view.js">
+  <link rel="modulepreload" href="src/main.js">
+  <link rel="modulepreload" href="src/play-view.js">
+  <link rel="modulepreload" href="src/points.js">
+  <link rel="modulepreload" href="src/referee.js">
+  <link rel="modulepreload" href="src/routes-view.js">
+  <link rel="modulepreload" href="src/routes.js">
+  <link rel="modulepreload" href="src/search.js">
+  <link rel="modulepreload" href="src/steps-view.js">
+  <link rel="modulepreload" href="src/store.js">
+  <link rel="modulepreload" href="src/ui.js">
+  <link rel="modulepreload" href="src/visits.js">
+  <link rel="modulepreload" href="src/wiki.js">
+  <link rel="modulepreload" href="src/wikitext.js">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "WebSite", "name": "Catnection", "url": "https://catnection.vercel.app/", "inLanguage": "en" },
+      {
+        "@type": ["VideoGame", "WebApplication"],
+        "name": "Catnection",
+        "url": "https://catnection.vercel.app/",
+        "description": "A free daily browser game. Get from one thing to another by naming what connects them, with Wikipedia checking every link.",
+        "image": "https://catnection.vercel.app/art/share.jpg",
+        "genre": ["Trivia", "Puzzle"],
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Any",
+        "gamePlatform": "Web browser",
+        "playMode": "https://schema.org/SinglePlayer",
+        "browserRequirements": "Requires JavaScript",
+        "inLanguage": "en",
+        "isAccessibleForFree": true,
+        "datePublished": "2026-12-24",
+        "offers": { "@type": "Offer", "price": 0, "priceCurrency": "USD" }
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
-  <div class="sky" aria-hidden="true"><i class="dusk"></i><img class="sun" src="art/sun.webp" alt=""><i class="hills"></i></div>
+  <div class="sky" aria-hidden="true"><i class="dusk"></i><img class="sun" src="art/sun.webp" width="357" height="360" alt=""><i class="hills"></i></div>
   <i class="post left" aria-hidden="true"></i><i class="post right" aria-hidden="true"></i>
   <main class="scene">
     <header>
-      <a class="logo" href="./" aria-label="Wikillion, today’s game"><b>Wiki</b>llion</a>
+      <a class="logo" href="./" aria-label="Catnection, today’s game"><b>Cat</b>nection</a>
       <nav><button type="button" id="daily">Daily</button><button type="button" id="random">Random</button><button type="button" id="custom">Make your own</button></nav>
     </header>
-    <h1 id="title"></h1>
-    <p class="tag" id="tag"></p>
+    <h1 id="title">Connect two things, one link at a time</h1>
+    <p class="tag" id="tag">Hanging up today’s photos</p>
     <div class="line" id="line" tabindex="0" role="group" aria-label="Your photos"></div>
   </main>
   <section class="ground">
-    <div class="perch"><div id="mascot"></div><div id="lives"></div></div>
+    <!-- The page starts with the whole scene in place, so nothing jumps while the game loads. -->
+    <div class="perch">
+      <div id="mascot" data-mood="awake"><img src="art/basket-awake.webp" width="520" height="488" class="basket awake" alt=""></div>
+      <div id="lives" role="img" aria-label="3 of 3 kittens still awake"><img src="art/kitten-cream-awake.webp" width="251" height="340" class="kitten awake" alt=""><img src="art/kitten-ginger-awake.webp" width="247" height="340" class="kitten awake" alt=""><img src="art/kitten-grey-awake.webp" width="255" height="340" class="kitten awake" alt=""></div>
+    </div>
     <div class="panel">
-      <div id="clock" hidden><div class="track"><img src="art/sun.webp" alt=""></div><span id="seconds" role="timer" aria-label="Seconds left"></span><span id="hurry" class="unseen" role="status"></span></div>
-      <div id="ready" hidden>
+      <div id="clock" hidden><div class="track"><img src="art/sun.webp" width="357" height="360" alt=""></div><span id="seconds" role="timer" aria-label="Seconds left"></span><span id="hurry" class="unseen" role="status"></span></div>
+      <div id="ready">
         <h2>Ready?</h2>
         <p>You get 45 seconds for each photo. When the sun goes down, a kitten falls asleep.</p>
-        <button type="button" class="go" id="start">Start</button>
+        <button type="button" class="go" id="start" disabled>Start</button>
+        <noscript><p>Catnection needs JavaScript to play.</p></noscript>
       </div>
-      <form id="guess" autocomplete="off">
+      <form id="guess" autocomplete="off" hidden>
         <label for="stop" id="ask"></label>
         <div class="row">
           <input id="stop" maxlength="100" list="ideas" required enterkeyhint="go" autocapitalize="off">
@@ -50,7 +108,7 @@
         <datalist id="ideas"></datalist>
       </form>
       <p id="say" role="status"></p>
-      <div class="row small" id="tools"><button type="button" id="undo">Take the last one down (costs a kitten)</button></div>
+      <div class="row small" id="tools" hidden><button type="button" id="undo">Take the last one down (costs a kitten)</button></div>
       <div id="done" tabindex="-1" hidden></div>
       <ol id="steps"></ol>
     </div>
@@ -67,12 +125,29 @@
     </form>
     <div class="panel rules" id="rules">
       <h2>How to play</h2>
-      <p>Name something connected to the first photo, then something connected to that, until you reach the last one. Wikipedia is the referee.</p>
+      <p>Catnection is a free daily game about surprising connections. Name something connected to the first photo, then something connected to that, until you reach the last one. Wikipedia is the referee.</p>
       <p><b>Obscure is better.</b> Starbucks is worth about 48 points. A shipyard nobody has heard of is worth 97. Your score is the average.</p>
       <p><b>No countries, states, big cities or dates.</b> They connect to everything, which is boring.</p>
       <p>You get five photos and three kittens. A wrong guess or running out of time sends a kitten to sleep.</p>
     </div>
-    <footer>Links, quotes and photos come live from <a href="https://en.wikipedia.org">Wikipedia</a>. Text is <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</footer>
+    <section class="panel" id="questions">
+      <h2>Questions</h2>
+      <details><summary>What is Catnection?</summary>
+        <p>Catnection is a free daily browser game. It gives you two things that seem to have nothing in common, like John F. Kennedy and matcha, and you name the things that connect them, one at a time. Wikipedia checks every link.</p></details>
+      <details><summary>How does scoring work?</summary>
+        <p>Every stop is worth 10 to 100 points, depending on how many people look it up on Wikipedia. The fewer, the better: Starbucks is worth about 48 points and the Fore River Shipyard about 97. Your score is the average of your stops, so a shorter route doesn’t earn extra.</p></details>
+      <details><summary>What counts as a connection?</summary>
+        <p>One thing’s Wikipedia article has to link to the other’s, or mention it by name. It works in either direction, and the game shows you the sentence that proves it.</p></details>
+      <details><summary>Why can’t I use countries?</summary>
+        <p>Countries, US states, big cities and dates turn up in almost every article, so they would make every game the same. Trying one doesn’t cost you a kitten.</p></details>
+      <details><summary>When does the daily game change?</summary>
+        <p>At midnight, your time. Everyone gets the same two things on the same date, so you can compare scores.</p></details>
+      <details><summary>Do I need an account?</summary>
+        <p>No. It’s free, there’s nothing to install, and your streak is saved in your own browser.</p></details>
+      <details><summary>Is it like Krillion or the Wikipedia Game?</summary>
+        <p>A little of both. Like Krillion, rarer answers score higher. Like the Wikipedia Game, you travel from one article to another. The difference is that you have to think of every stop yourself.</p></details>
+    </section>
+    <footer>Links, quotes and photos come live from <a href="https://en.wikipedia.org">Wikipedia</a>. Text is <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Catnection isn’t affiliated with Wikipedia or Krillion. Visits are counted without cookies.</footer>
   </section>
   <script type="module" src="src/main.js"></script>
 </body>

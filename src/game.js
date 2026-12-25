@@ -38,7 +38,7 @@ export function shareText(game, label, url) {
   const result = game.status === 'won'
     ? `${scoreOf(game)} points in ${degreesText(game.stops.length + 1)}`
     : 'Bored all my kittens to sleep'
-  return [`Wikillion ${label}`.trim(), `${game.from.title} → ${game.to.title}`, `${squares} ${'🐱'.repeat(game.lives)}`.trim(), result, url].join('\n')
+  return [`Catnection ${label}`.trim(), `${game.from.title} → ${game.to.title}`, `${squares} ${'🐱'.repeat(game.lives)}`.trim(), result, url].join('\n')
 }
 
 /** Checks a game read back from storage, which may be old or edited. */

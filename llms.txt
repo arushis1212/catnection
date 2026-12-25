@@ -1,0 +1,17 @@
+# Catnection
+
+> Catnection is a free daily browser game. It gives you two things that seem to have nothing in common, like John F. Kennedy and matcha, and you name the things that connect them, one at a time. Wikipedia checks every link, and obscure answers score higher.
+
+- Play at https://catnection.vercel.app/ on a phone or computer. There is no account, app or payment.
+- Everyone gets the same pair on the same date. The pair changes at midnight, local time.
+- A connection counts when one thing's Wikipedia article links to the other's, or mentions it by name, in either direction. The game shows the sentence that proves it.
+- Each stop is worth 10 to 100 points. The fewer people look it up on Wikipedia, the more it is worth. The score is the average of the stops.
+- Countries, US states, big cities and dates are refused, because they connect to everything.
+- Players get 45 seconds a photo, up to five photos, and three kittens as lives. A wrong guess or running out of time sends a kitten to sleep.
+- Players can also play a random pair, make their own pair, or send someone a pair as a challenge.
+- Catnection is not affiliated with Wikipedia, the Wikimedia Foundation or Krillion.
+
+## Links
+
+- [Play Catnection](https://catnection.vercel.app/)
+- [Source code](https://github.com/arushis1212/catnection)

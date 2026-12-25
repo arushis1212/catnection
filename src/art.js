@@ -3,7 +3,19 @@ import { el } from './dom.js'
 const KITTENS = ['cream', 'ginger', 'grey']
 const MOODS = ['awake', 'happy', 'asleep']
 
-const picture = (name, className) => el('img', { src: `art/${name}.webp`, alt: '', class: className, draggable: 'false' })
+/** Real sizes, so the browser saves the right space before a picture arrives. */
+const SIZES = {
+  'kitten-cream-awake': [251, 340], 'kitten-cream-asleep': [320, 267],
+  'kitten-ginger-awake': [247, 340], 'kitten-ginger-asleep': [320, 263],
+  'kitten-grey-awake': [255, 340], 'kitten-grey-asleep': [320, 262],
+  'basket-awake': [520, 488], 'basket-happy': [520, 491], 'basket-asleep': [520, 392],
+  clothespin: [79, 220], bow: [240, 166],
+}
+
+function picture(name, className) {
+  const [width, height] = SIZES[name]
+  return el('img', { src: `art/${name}.webp`, width, height, alt: '', class: className, draggable: 'false' })
+}
 
 export const drawKitten = (i, mood) => picture(`kitten-${KITTENS[i % KITTENS.length]}-${mood}`, `kitten ${mood}`)
 export const drawBasket = (mood) => picture(`basket-${mood}`, `basket ${mood}`)

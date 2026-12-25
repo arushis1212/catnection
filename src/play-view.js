@@ -1,4 +1,3 @@
-import { drawBasket } from './art.js'
 import { createClock } from './clock.js'
 import { el } from './dom.js'
 import { MAX_LIVES, MAX_STOPS, addMiss, addStop, arrive, canTakeBack, degreesText, scoreOf, shareText, takeBack } from './game.js'
@@ -6,7 +5,7 @@ import { drawLine, drawLives } from './line-view.js'
 import { tierFor } from './points.js'
 import { createReferee } from './referee.js'
 import { drawSteps } from './steps-view.js'
-import { button, clearBoard, say, ui } from './ui.js'
+import { button, clearBoard, say, showMood, ui } from './ui.js'
 
 const TYPING_PAUSE_MS = 180
 const SECONDS_PER_STOP = 45
@@ -18,14 +17,28 @@ const REFUSALS = {
   sad: 'Let’s keep this one cheerful. Try something else.',
 }
 
+const photosLeft = (label, left) => `${label}. ${left} ${left === 1 ? 'photo' : 'photos'} left.`
+
+/** Shows a new game before its photos arrive, so nothing moves when they do. */
+export function layTable(label) {
+  drawLives(ui.lives, MAX_LIVES, MAX_LIVES)
+  showMood('awake')
+  ui.tag.textContent = photosLeft(label, MAX_STOPS)
+  ui.start.disabled = true
+  ui.ready.hidden = false
+}
+
 /**
  * Runs one game. `options` has the label shown above the line, the link to
- * share, an onChange hook for saving, and what to offer when it is over.
+ * share, an onChange hook that saves the game and says whether it counts (it does not
+ * if the day ended in another tab), an onStep hook that hears "started", "won", "lost"
+ * and "shared", and what to offer when it is over.
  */
-export function playGame(wiki, firstGame, { label, url, onChange, endNote, onAnswer, onNext }) {
+export function playGame(wiki, firstGame, { label, url, isResumed = false, onChange, onStep, endNote, onAnswer, onNext }) {
   let game = firstGame
   let isBusy = false
   let hasStarted = false
+  let hasBegun = isResumed
   let typing = 0
   const judge = createReferee(wiki)
   const listeners = new AbortController()
@@ -59,8 +72,7 @@ export function playGame(wiki, firstGame, { label, url, onChange, endNote, onAns
     drawLives(ui.lives, game.lives, MAX_LIVES)
     showMood(isOver ? (game.status === 'won' ? 'happy' : 'asleep') : 'awake')
     hang(newest)
-    const left = MAX_STOPS - game.stops.length
-    ui.tag.textContent = isOver ? label : `${label}. ${left} ${left === 1 ? 'photo' : 'photos'} left.`
+    ui.tag.textContent = isOver ? label : photosLeft(label, MAX_STOPS - game.stops.length)
     ui.ask.textContent = `What’s connected to ${here()}?`
     ui.ready.hidden = isOver || hasStarted
     ui.guess.hidden = isOver || !hasStarted
@@ -84,9 +96,13 @@ export function playGame(wiki, firstGame, { label, url, onChange, endNote, onAns
   async function share() {
     const text = shareText(game, label, url)
     try {
-      if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ text })
-      await navigator.clipboard.writeText(text)
-      say('Copied. Go brag.')
+      const hasShareSheet = navigator.share && matchMedia('(pointer: coarse)').matches
+      if (hasShareSheet) await navigator.share({ text })
+      else {
+        await navigator.clipboard.writeText(text)
+        say('Copied. Go brag.')
+      }
+      onStep('shared')
     } catch (error) {
       if (error.name === 'AbortError') return
       console.error(error)
@@ -97,8 +113,6 @@ export function playGame(wiki, firstGame, { label, url, onChange, endNote, onAns
   /** Puts the sun back at the top of the sky. */
   const raiseSun = () => document.documentElement.style.setProperty('--left', 1)
 
-  const showMood = (mood) => ui.mascot.replaceChildren(drawBasket(mood))
-
   /** Puts the keyboard where the player needs it next. */
   function focusNext() {
     const waiting = hasStarted ? ui.stop : ui.start
@@ -107,6 +121,9 @@ export function playGame(wiki, firstGame, { label, url, onChange, endNote, onAns
   }
 
   function begin() {
+    // Saving straight away marks the day as begun, so a reload is not counted as a new start.
+    if (!hasBegun && onChange(game)) onStep('started')
+    hasBegun = true
     hasStarted = true
     say('')
     show()
@@ -125,13 +142,12 @@ export function playGame(wiki, firstGame, { label, url, onChange, endNote, onAns
   /** Saves before drawing, because the ending shows the updated streak. */
   function update(next, newest) {
     game = next
-    onChange(game)
+    const doesCount = onChange(game)
     show(newest)
     if (game.status === 'playing' && hasStarted) clock.restart()
-    else {
-      clock.pause()
-      if (game.status === 'won') raiseSun()
-    }
+    else clock.pause()
+    if (game.status === 'won') raiseSun()
+    if (doesCount && game.status !== 'playing') onStep(game.status)
   }
 
   function apply(call) {
@@ -217,6 +233,7 @@ export function playGame(wiki, firstGame, { label, url, onChange, endNote, onAns
   clearBoard()
   ui.stop.value = ''
   ui.peg.disabled = false
+  ui.start.disabled = false
   ui.title.textContent = `Get from ${game.from.title} to ${game.to.title}`
   ui.start.addEventListener('click', begin, { signal })
   ui.guess.addEventListener('submit', guess, { signal })

@@ -1,0 +1,5 @@
+# Everyone is welcome, including AI assistants.
+User-agent: *
+Allow: /
+
+Sitemap: https://catnection.vercel.app/sitemap.xml

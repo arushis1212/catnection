@@ -1,7 +1,7 @@
 import { isGame } from './game.js'
 
-const GAME_KEY = 'wikillion:daily'
-const STATS_KEY = 'wikillion:stats'
+const GAME_KEY = 'catnection:daily'
+const STATS_KEY = 'catnection:stats'
 const NO_STATS = { streak: 0, lastWin: 0, best: 0 }
 
 /** Private windows can block storage; the game still works, it just forgets. */
