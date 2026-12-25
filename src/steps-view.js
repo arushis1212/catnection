@@ -1,0 +1,11 @@
+import { el } from './dom.js'
+
+const articleUrl = (title) => `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`
+
+/** Lists each hop with the sentence that proves it. */
+export function drawSteps(root, titles, legs) {
+  root.replaceChildren(...legs.map((leg, i) => el('li', {},
+    el('h3', {}, `${titles[i]} → ${titles[i + 1]}`),
+    el('p', {}, leg.before, el('mark', {}, leg.label), leg.after),
+    el('small', {}, 'From ', el('a', { href: articleUrl(leg.article), target: '_blank', rel: 'noopener' }, leg.article)))))
+}

@@ -1,0 +1,24 @@
+const FIRST_DAY = Date.UTC(2026, 11, 24)
+const DAY_MS = 86_400_000
+
+export const PAIRS = [
+  ['John F. Kennedy', 'Matcha'], ['Shrek', 'Roman Empire'], ['Taylor Swift', 'Black hole'], ['Crocs', 'Napoleon'],
+  ['Pad thai', 'Tetris'], ['IKEA', 'Wolfgang Amadeus Mozart'], ['Capybara', 'NASA'], ['Garfield', 'Penicillin'],
+  ['Dolly Parton', 'Sourdough'], ['Hot dog', 'Leonardo da Vinci'], ['Roomba', 'William Shakespeare'], ['Pickleball', 'Cleopatra'],
+  ['Flamingo', 'Wi-Fi'], ['Beyoncé', 'Moon'], ['Axolotl', 'Costco'], ['Bubble wrap', 'Genghis Khan'],
+  ['Karaoke', 'Titanic'], ['Marie Curie', 'Pizza'], ['Godzilla', 'Avocado'], ['Barbie', 'Mount Everest'],
+  ['SpongeBob SquarePants', 'Isaac Newton'], ['Bubble tea', 'Vikings'], ['Dinosaur', 'Lipstick'], ['Frida Kahlo', 'Nintendo'],
+  ['Skateboarding', 'Vincent van Gogh'], ['Octopus', 'Hip-hop'], ['Lego', 'Joan of Arc'], ['Croissant', 'Bruce Lee'],
+  ['Stonehenge', 'Nachos'], ['Rihanna', 'Penguin'],
+]
+
+/** Day 1 is launch day. Uses the player's own calendar date, like other daily games. */
+export const dayNumber = (now = new Date()) =>
+  Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - FIRST_DAY) / DAY_MS) + 1
+
+export const pairForDay = (day) => PAIRS[(((day - 1) % PAIRS.length) + PAIRS.length) % PAIRS.length]
+
+export function randomPair(except) {
+  const others = PAIRS.filter(([from]) => from !== except)
+  return others[Math.floor(Math.random() * others.length)]
+}

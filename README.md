@@ -1,10 +1,20 @@
-# x degrees of separation
+# Wikillion
 
-Enter any two things and get a map of how they connect, using live Wikipedia links.
+A daily game with kittens. Get from one thing to another by naming what connects them, with Wikipedia as the referee.
+The more obscure your stops, the higher your score.
 
-**Try it:** https://arushis1212.github.io/x-degrees/
+## How it works
 
-Run it locally with `npm start`, then open http://localhost:4173. Run the tests with `npm test`.
+- Everyone gets the same pair each day. You can also play a random pair, or make your own and share the link.
+- Each stop has to be linked to the last one on Wikipedia, and the game shows the sentence that proves it.
+- Points come from how rarely people look a stop up. Countries, states, big cities and dates don't count.
+- You get 45 seconds a photo, five photos and three kittens. A wrong guess sends a kitten to sleep.
+
+## Run it yourself
+
 There is nothing to install or build.
 
-Text and images shown on the site come from Wikipedia (text under CC BY-SA 4.0).
+- `npm start`, then open http://localhost:4173
+- `npm test` runs the tests
+
+Quotes and photos shown in the game come live from Wikipedia. Text is under CC BY-SA 4.0.

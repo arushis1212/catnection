@@ -73,10 +73,10 @@ test('linkingTo lists titles', async () => {
 test('describe maps the original name to the final title', async () => {
   const wiki = createWiki({ fetchFn: reply({ query: {
     redirects: [{ from: 'JFK', to: 'John F. Kennedy' }],
-    pages: [{ title: 'John F. Kennedy', description: 'US president', thumbnail: { source: 'https://x/y.jpg' } }],
+    pages: [{ title: 'John F. Kennedy', description: 'US president', thumbnail: { source: 'https://x/y.jpg' }, pageviews: { a: 10, b: 30, c: null } }],
   } }) })
   const about = await wiki.describe(['JFK', 'Other'])
-  assert.deepEqual(about.get('JFK'), { title: 'John F. Kennedy', description: 'US president', image: 'https://x/y.jpg' })
+  assert.deepEqual(about.get('JFK'), { title: 'John F. Kennedy', description: 'US president', image: 'https://x/y.jpg', views: 20 })
   assert.equal(about.get('Other').title, 'Other')
 })
 
@@ -108,4 +108,9 @@ test('two names for one article never make two routes', async () => {
   const describe = async (stops) => new Map(stops.map((s) => [s, { title: s === 'Dunkin' ? 'Dunkin Donuts' : s }]))
   const wiki = { ...fakeWiki({ A: page('A', 'Dunkin', 'Dunkin Donuts'), B: page('B', 'Dunkin', 'Dunkin Donuts') }), describe }
   assert.deepEqual((await connect(wiki, 'A', 'B')).routes.map((r) => r.stops), [['A', 'Dunkin Donuts', 'B']])
+})
+
+test('gives up on a connection that never answers', async () => {
+  const stalled = createWiki({ fetchFn: () => new Promise(() => {}), patience: 20 })
+  await assert.rejects(stalled.resolve('tea'), /didn’t answer/)
 })

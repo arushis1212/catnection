@@ -138,3 +138,30 @@ export function extractLinks(wikitext) {
     return splitSentences(line).flatMap((sentence) => linksInSentence({ sentence, ...place }, wordCounts))
   })
 }
+
+const escapePattern = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const MIN_MENTION_LENGTH = 3
+
+/**
+ * Finds a sentence that names something without linking to it. Titles such as
+ * "Her (film)" are skipped, since the bare word usually means something else.
+ */
+export function findMention(wikitext, title) {
+  if (title.length < MIN_MENTION_LENGTH || title.endsWith(')')) return null
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapePattern(title)}(?![\\p{L}\\p{N}])`, 'u')
+  if (!pattern.test(wikitext)) return null
+  for (const line of toPlainMarkup(wikitext).split('\n')) {
+    if (line.startsWith('=') || !pattern.test(line)) continue
+    for (const sentence of splitSentences(line.replace(/^[*#:;]+\s*/, '')).map(tidy)) {
+      const match = pattern.exec(sentence)
+      if (match) {
+        return {
+          before: shortenStart(sentence.slice(0, match.index)),
+          label: match[0],
+          after: shortenEnd(sentence.slice(match.index + match[0].length)),
+        }
+      }
+    }
+  }
+  return null
+}

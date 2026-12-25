@@ -1,139 +1,163 @@
-import { LINE_COLORS, drawRoutes, drawWaiting } from './map-view.js'
-import { countDegrees, drawRoute } from './route-view.js'
-import { connect } from './search.js'
+import { preloadMoods } from './art.js'
+import { dayNumber, pairForDay, randomPair } from './daily.js'
+import { createGame, scoreOf } from './game.js'
+import { alignPosts, drawLine } from './line-view.js'
+import { playGame } from './play-view.js'
+import { showRoutes } from './routes-view.js'
+import { currentStreak, loadDaily, loadStats, recordWin, saveDaily } from './store.js'
+import { button, clearLives, clearBoard, markTab, say, ui } from './ui.js'
 import { createWiki } from './wiki.js'
 
-const PAIRS = [
-  ['JFK', 'matcha'], ['Shrek', 'Roman Empire'], ['Crocs', 'Napoleon'], ['Pad thai', 'Tetris'], ['Taylor Swift', 'black hole'],
-  ['IKEA', 'Mozart'], ['Beyoncé', 'the Moon'], ['Pickleball', 'Cleopatra'], ['Roomba', 'Shakespeare'], ['Flamingo', 'Wi-Fi'],
-  ['Garfield', 'penicillin'], ['Dolly Parton', 'sourdough'], ['Hot dog', 'Leonardo da Vinci'], ['Capybara', 'NASA'],
-]
-const $ = (id) => document.getElementById(id)
-const ui = {
-  form: $('trip'), from: $('from'), to: $('to'), status: $('status'), map: $('map'), route: $('route'),
-  bullet: $('bullet'), headline: $('headline'), again: $('again'), surprise: $('surprise'), submit: $('trip').querySelector('button'),
+const HOME = `${location.origin}${location.pathname}`
+let view = null
+let requests = new AbortController()
+
+/** Leaves whatever is on screen and cancels its unfinished requests. */
+function leave(tab) {
+  view?.stop()
+  view = null
+  requests.abort()
+  requests = new AbortController()
+  markTab(tab)
+  ui.pair.hidden = tab !== 'custom'
+  clearBoard()
+  return createWiki({ signal: requests.signal })
 }
 
-let result = null
-let selected = 0
-let currentSearch = null
+const addressFor = (from, to, mode) => `${HOME}?${new URLSearchParams({ from, to, ...(mode ? { [mode]: '1' } : {}) })}`
 
-const typed = () => [ui.from.value.trim(), ui.to.value.trim()]
-
-function showSign(count, color) {
-  ui.bullet.textContent = count
-  ui.headline.textContent = `${count === 1 ? 'degree' : 'degrees'} of separation`
-  document.querySelector('.sign').style.setProperty('--line', color)
+async function deal(wiki, from, to) {
+  const about = await wiki.describe([from, to])
+  const card = (name) => ({ title: about.get(name).title, image: about.get(name).image })
+  return createGame(card(from), card(to))
 }
 
-function showStatus(message, isError = false) {
-  ui.status.textContent = message
-  ui.status.classList.toggle('error', isError)
-}
-
-function drawIdle(isSearching = false) {
-  const [from, to] = typed()
-  drawWaiting(ui.map, from || 'This', to || 'That', isSearching)
-}
-
-function select(index, isNew = false) {
-  selected = index
-  showSign(countDegrees(result.routes[index]), LINE_COLORS[index])
-  drawRoutes(ui.map, result, index, select, isNew)
-  drawRoute(ui.route, result, index, select)
-}
-
-function reset(isSearching = false) {
-  result = null
-  ui.route.hidden = true
-  ui.again.hidden = true
-  showSign('x', LINE_COLORS[0])
-  drawIdle(isSearching)
-}
-
-function setBusy(isBusy) {
-  for (const button of [ui.submit, ui.again, ui.surprise]) button.disabled = isBusy
-}
-
-function showProgress({ from, to, opened }) {
-  drawWaiting(ui.map, from, to, true)
-  showStatus(opened ? `Reading the articles around ${from} and ${to}…` : `Opening ${from} and ${to}…`)
-}
-
-async function search() {
-  const [from, to] = typed()
-  if (!from || !to) return
-  currentSearch?.abort()
-  const controller = new AbortController()
-  currentSearch = controller
-  setBusy(true)
-  reset(true)
-  showStatus('Looking both of them up…')
+/** Shows the pair straight away, then starts once the photos arrive. */
+async function start(wiki, findPair, onReady, retry) {
+  const { signal } = requests
   try {
-    const found = await connect(createWiki({ signal: controller.signal }), from, to, (p) => {
-      if (!controller.signal.aborted) showProgress(p)
-    })
-    if (controller.signal.aborted) return
-    result = found
-    showStatus(`Read ${found.opened} Wikipedia articles and found ${found.routes.length === 1 ? 'a route' : `${found.routes.length} routes`}.`)
-    ui.again.hidden = false
-    select(0, true)
+    const [from, to] = await findPair()
+    const game = await deal(wiki, from, to)
+    if (!signal.aborted) onReady(game)
   } catch (error) {
-    if (controller.signal.aborted) return
+    if (signal.aborted) return
     console.error(error)
-    reset()
-    showStatus(error.message, true)
-  } finally {
-    if (currentSearch === controller) setBusy(false)
+    say(error.message, true)
+    ui.done.replaceChildren(button('Try again', retry, true))
+    ui.done.hidden = false
   }
 }
 
-function searchAndRemember() {
-  const [from, to] = typed()
-  if (!from || !to) return
-  history.pushState(null, '', `?${new URLSearchParams({ from, to })}`)
-  search()
+function showDealing(from, to) {
+  ui.title.textContent = `Get from ${from} to ${to}`
+  drawLine(ui.line, [{ title: from, kind: 'end' }, { title: 'Your next stop', kind: 'empty' }, { title: to, kind: 'end' }])
 }
 
-/** Repeats the pair on the map, even if the boxes have been edited since. */
-function searchAgain() {
+function openDaily() {
+  const wiki = leave('daily')
+  const day = dayNumber()
+  const [from, to] = pairForDay(day)
+  const play = (game) => {
+    view = playGame(wiki, game, {
+      label: `Daily #${day}`,
+      url: HOME,
+      onChange: (next) => {
+        if (saveDaily(day, next) && next.status === 'won') recordWin(day, scoreOf(next))
+      },
+      endNote: (ended) => {
+        const stats = loadStats()
+        const streak = ended.status === 'won' ? currentStreak(stats, day) : 0
+        const record = streak ? `Streak: ${streak}. Best score: ${stats.best}. ` : ''
+        return `${record}New pair at midnight.`
+      },
+      onAnswer: () => go(addressFor(from, to)),
+      onNext: openRandom,
+    })
+  }
+  const saved = loadDaily(day)
+  if (saved) return play(saved)
+  showDealing(from, to)
+  return start(wiki, async () => [from, to], play, openDaily)
+}
+
+function openGame(from, to, tab) {
+  const wiki = leave(tab)
+  showDealing(from, to)
+  const findPair = async () => {
+    const pair = await Promise.all([wiki.resolve(from), wiki.resolve(to)])
+    if (pair[0] === pair[1]) throw new Error(`Those are the same thing on Wikipedia (${pair[0]}). Zero degrees!`)
+    return pair
+  }
+  return start(wiki, findPair, (game) => {
+    const url = addressFor(game.from.title, game.to.title, 'play')
+    view = playGame(wiki, game, {
+      label: 'Just for fun',
+      url,
+      onChange: () => {},
+      endNote: () => 'Share it to challenge someone with the same pair.',
+      onAnswer: () => go(addressFor(game.from.title, game.to.title)),
+      onNext: openRandom,
+    })
+  }, () => openGame(from, to, tab))
+}
+
+function openRandom() {
+  const [from, to] = randomPair(ui.title.dataset.from)
+  ui.title.dataset.from = from
+  go(addressFor(from, to, 'play'), 'random')
+}
+
+function openRoutes(from, to) {
+  const wiki = leave('custom')
+  view = showRoutes(wiki, from, to, { onPlay: () => go(addressFor(from, to, 'play')) })
+}
+
+function openCustom() {
+  const draw = () => drawLine(ui.line, [{ title: 'This', kind: 'empty' }, { title: 'That', kind: 'empty' }])
+  leave('custom')
+  clearLives()
+  ui.title.textContent = 'What are we connecting?'
+  draw()
+  view = { redraw: draw, stop: () => {} }
+  ui.tag.textContent = 'Pick two things, then play it or skip to the answer.'
+  ui.from.focus({ preventScroll: true })
+}
+
+/** Opens whatever the address describes: a shared game, a shared answer, or today’s game. */
+function openAddress(tab = 'custom') {
   const params = new URLSearchParams(location.search)
-  ui.from.value = params.get('from')
-  ui.to.value = params.get('to')
-  search()
-}
-
-function openFromAddress() {
-  const params = new URLSearchParams(location.search)
-  ui.from.value = params.get('from') ?? ''
-  ui.to.value = params.get('to') ?? ''
-  if (typed().every(Boolean)) return search()
-  currentSearch?.abort()
-  setBusy(false)
-  reset()
-  showStatus('Enter any two things: people, snacks, planets.')
-}
-
-function surprise() {
-  const others = PAIRS.filter(([from]) => from !== ui.from.value)
-  const [from, to] = others[Math.floor(Math.random() * others.length)]
+  const from = params.get('from')?.trim()
+  const to = params.get('to')?.trim()
+  if (params.has('make')) return openCustom()
+  if (!from || !to) return openDaily()
   ui.from.value = from
   ui.to.value = to
-  searchAndRemember()
+  return params.has('play') ? openGame(from, to, tab) : openRoutes(from, to)
 }
 
-ui.form.addEventListener('submit', (event) => { event.preventDefault(); searchAndRemember() })
-ui.form.addEventListener('input', () => { if (!result && !ui.submit.disabled) drawIdle() })
-ui.again.addEventListener('click', searchAgain)
-ui.surprise.addEventListener('click', surprise)
-window.addEventListener('popstate', openFromAddress)
+function go(url, tab) {
+  history.pushState(null, '', url)
+  scrollTo({ top: 0 })
+  openAddress(tab)
+}
 
-let lastWidth = ui.map.clientWidth
+ui.daily.addEventListener('click', () => go(HOME))
+ui.random.addEventListener('click', openRandom)
+ui.custom.addEventListener('click', () => go(`${HOME}?make=1`))
+ui.pair.addEventListener('submit', (event) => {
+  event.preventDefault()
+  const [from, to] = [ui.from.value.trim(), ui.to.value.trim()]
+  if (from && to) go(addressFor(from, to, event.submitter?.value === 'routes' ? '' : 'play'))
+})
+addEventListener('popstate', () => openAddress())
+
+let lastWidth = ui.line.clientWidth
 new ResizeObserver(() => {
-  if (ui.map.clientWidth === lastWidth) return
-  lastWidth = ui.map.clientWidth
-  if (result) drawRoutes(ui.map, result, selected, select, false)
-  else drawIdle(ui.submit.disabled)
-}).observe(ui.map)
+  alignPosts(ui.line)
+  if (ui.line.clientWidth === lastWidth) return
+  lastWidth = ui.line.clientWidth
+  view?.redraw()
+}).observe(document.body)
 
-openFromAddress()
+openAddress()
+preloadMoods()
