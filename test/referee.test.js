@@ -240,6 +240,72 @@ test('a defining trait can finish a line automatically or when the destination i
   assert.deepEqual(auto.arrival, manual.arrival)
 })
 
+const history = (title, fact) => article(title, `An introduction.\n== History ==\n${fact}`)
+
+test('one explicit birthplace fact supports automatic, typed and reverse finishes', async () => {
+  const start = article('Bun', 'Buns are sold in [[Chinatown]].')
+  const place = history('Chinatown', 'The martial arts actor [[Bruce Lee]] is well known as a person who was born in the [[Chinatown, San Francisco|Chinatown of San Francisco]].')
+  const end = article('Bruce Lee', 'He was a martial artist.')
+  const auto = await judge(start, [place], place.title, {}, { end })
+  const typed = await judge(place, [], end.title, {}, { end })
+  const reverse = await judge(end, [], place.title, {}, { end: place })
+  assert.equal(typed.kind, 'arrival')
+  assert.deepEqual(auto.arrival, typed.arrival)
+  assert.deepEqual(reverse.arrival, typed.arrival)
+  assert.equal(typed.arrival.label, 'Bruce Lee')
+  assert.match(typed.arrival.after, /born in the Chinatown of San Francisco/)
+})
+
+test('direct facts work with either subject first, even without a hyperlink', async () => {
+  const end = article('Ada Reed', 'An inventor.')
+  for (const [name, fact] of [
+    ['Oakfield', 'Ada Reed, who grew up in Oakfield, returned in 1992.'],
+    ['Oakfield', 'Oakfield is the birthplace of Ada Reed.'],
+    ['Beam Works', 'Ada Reed co-founded Beam Works in 1992.'],
+    ['Beam Works', 'Beam Works was founded by Ada Reed.'],
+    ['Solar Loom', 'Ada Reed invented the Solar Loom.'],
+    ['Solar Loom', 'In 1992, Ada Reed designed the Solar Loom.'],
+  ]) {
+    const result = await judge(history(name, fact), [], end.title, {}, { end })
+    assert.equal(result.kind, 'arrival', fact)
+    assert.equal(result.arrival.label, end.title)
+  }
+})
+
+test('a relationship must join the actual subjects in one affirmative statement', async () => {
+  const end = article('Ada Reed', 'An inventor.')
+  for (const fact of [
+    "Ada Reed's brother was born in Oakfield.",
+    'A friend of Ada Reed was born in Oakfield.',
+    'Ada Reed was born in Oakfield Heights.',
+    'Ada Reed was born in North Oakfield.',
+    'Ada Reed was not born in Oakfield.',
+    'Ada Reed visited Oakfield, where a poet was born.',
+    'Ada Reed was born elsewhere. The family visited Oakfield.',
+    'Ada Reed founded Oakfield Hospital.',
+    '[[Ada Reed (artist)|Ada Reed]] was born in Oakfield.',
+    '* Ada Reed was born in Oakfield.',
+  ]) {
+    const result = await judge(history('Oakfield', fact), [], end.title, {}, { end })
+    assert.notEqual(result.kind, 'arrival', fact)
+  }
+})
+
+test('only the linked subject of a direct infobox field can win from that field', async () => {
+  const check = (text, title) => judge(article('Ada Reed', text), [], title, {}, { end: article(title, 'An article.') })
+  const person = '{{Infobox person|birth_place = [[Oakfield]], [[Maine]]|caption = [[Ada City]]}}'
+  const born = await check(person, 'Oakfield')
+  assert.equal(born.kind, 'arrival')
+  assert.equal(born.arrival.before, 'Birth place: ')
+  assert.notEqual((await check(person, 'Maine')).kind, 'arrival')
+  assert.notEqual((await check(person, 'Ada City')).kind, 'arrival')
+  assert.notEqual((await check('{{Infobox person|birth_place = [[Oakfield Heights|Oakfield]]}}', 'Oakfield')).kind, 'arrival')
+  assert.notEqual((await check('* Birth place: [[Oakfield]]', 'Oakfield')).kind, 'arrival')
+  assert.notEqual((await check('== Other residents ==\n{{Infobox person|birth_place=[[Oakfield]]}}', 'Oakfield')).kind, 'arrival')
+  const film = '{{Infobox film|director=[[Ada Finch]]}}'
+  assert.equal((await check(film, 'Ada Finch')).kind, 'arrival')
+})
+
 test('a passing mention keeps the line open, even if the player then types the destination', async () => {
   const film = article('Shrek', 'The film stars [[Shrek (character)|Shrek]].')
   const character = article('Shrek (character)', 'Shrek is a large, green-skinned ogre.')

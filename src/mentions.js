@@ -103,7 +103,7 @@ function independentText(article, other) {
   for (const { label, target } of [...article.links, ...article.noteLinks]) {
     if (targets.has(target)) continue
     if (!/\p{Lu}/u.test(label) && label.includes(' ')) continue
-    if (label.split(/[^\p{L}\p{N}]+/u).some(w => names.has(w.toLowerCase()))) phrases.add(label)
+    if (names.has(label.toLowerCase()) || label.split(/[^\p{L}\p{N}]+/u).some(w => names.has(w.toLowerCase()))) phrases.add(label)
   }
   if (!phrases.size) return article
   const original = new Map()
@@ -211,6 +211,54 @@ function descriptionMention(article, other, finishing = false) {
   return null
 }
 
+// A single explicit relationship can be more informative than several
+// mentions. Match the entire predicate between two names, never a keyword
+// elsewhere in the sentence or a fact about a relative.
+const BIOGRAPHY = /^(?:(?:was|were) (?:born|raised) (?:in|at)|grew up in|(?:is|was) the birthplace of) (?:the )?$/
+const CREATOR = /^(?:(?:co-?)?founded|invented|created|designed|directed|wrote|composed|(?:is|was) the (?:(?:co-?)?founder|inventor|creator|designer|director|author|composer) of) (?:the )?$/
+const CREATED_BY = /^(?:was|is) (?:(?:co-?)?founded|invented|created|designed|directed|written|composed) by $/
+
+const DIRECT_FIELD = /^(?:Birth ?place|Founders?|Inventors?|Creators?|Directors?|Authors?|Composers?|Directed by|Written by): $/i
+
+function statesRelationship(line, first, last) {
+  // Allow a short description before a name but not a different subject.
+  const prefix = line.slice(0, first.index)
+  if (!/^(?:In \d{4}, )?(?:[Tt]he |[Aa]n? )?(?:[\p{Ll}-]+ ){0,4}$/u.test(prefix)
+    || /\b(?:of|by|if|that|not|from|for|like|called|named|whether) /.test(prefix)) return false
+  const between = line.slice(first.index + first.title.length, last.index)
+  if (!/^,? /.test(between)) return false
+  const predicate = between.replace(/^,? (?:(?:(?:is|was) (?:well |best )?known as (?:an?|the) \w+ )?(?:who|which) )?/, '')
+  const birthplace = BIOGRAPHY.test(predicate)
+  if (!birthplace && !CREATOR.test(predicate) && !CREATED_BY.test(predicate)) return false
+  // A longer name like "Oakfield Heights" isn't evidence for "Oakfield".
+  const tail = line.slice(last.index + last.title.length)
+  return /^(?:$|[.,;]| (?:in|on|at|during|before|after) \d)/.test(tail)
+    || (birthplace && /^ of \p{Lu}/u.test(tail))
+}
+
+function directFact(article, other) {
+  // The field supplies the subject. Require the actual first link, so
+  // a wider region after the birthplace can't finish the game too.
+  for (const { inInfobox, target, before, label, after } of article.noteLinks) {
+    if (inInfobox && target === other.title && DIRECT_FIELD.test(before)
+      && (!after || after.startsWith(', '))) return { before, label, after }
+  }
+  // Only full, distinctive names in their original case qualify on one use.
+  if (!article.names.includes(article.title) || !other.names.includes(other.title)
+    || !article.fullText.includes(other.title)) return null
+  for (const line of article.sentences) {
+    const target = { title: other.title, index: line.indexOf(other.title) }
+    if (target.index < 0) continue
+    const source = { title: article.title, index: line.indexOf(article.title) }
+    if (source.index < 0) continue
+    const [first, last] = source.index < target.index ? [source, target] : [target, source]
+    if (statesRelationship(line, first, last)) {
+      return quote(article.original?.get(line) ?? line, { 0: other.title, index: target.index })
+    }
+  }
+  return null
+}
+
 /** For a finish, repeated uses of the actual name must occur in separate
  * sentences. Plurals and redirects can have unrelated meanings. */
 export function findStrongMention(source, other, related = false) {
@@ -221,5 +269,5 @@ export function findStrongMention(source, other, related = false) {
   if (definition) return definition
   const name = title.replace(/\s*\([^()]*\)$/, '')
   const forms = all.filter((form) => form.toLowerCase() === name.toLowerCase())
-  return repeatedMention(article, forms, true, related)
+  return directFact(article, other) ?? repeatedMention(article, forms, true, related)
 }

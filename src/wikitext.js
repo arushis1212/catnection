@@ -281,16 +281,31 @@ export const firstLinks = (wikitext) => [...new Set(dissect(wikitext).prose.spli
 export function readArticle(wikitext) {
   const { prose, factBoxes, otherBlocks, seeAlso } = dissect(wikitext)
   const passages = sentencesIn(prose)
+  // Later boxes can describe an entirely different person, work or company.
+  const boxIndex = factBoxes.findIndex(block => /^\s*Infobox\b/i.test(block))
+  const fields = new Set()
   const notes = [
     ...passages.filter((p) => p.isListItem).map((p) => p.sentence),
-    ...factBoxes.flatMap((block) => notesIn(block, { hasLabels: true })),
+    ...factBoxes.flatMap((block, index) => {
+      const rows = notesIn(block, { hasLabels: true })
+      if (index === boxIndex && /^\s*\{\{\s*Infobox\b/im.test(wikitext.split(/^==/m, 1)[0])) {
+        for (const row of rows) fields.add(row)
+      }
+      return rows
+    }),
     ...otherBlocks.flatMap((block) => notesIn(block, { hasLabels: false })),
     ...notesIn(seeAlso, { hasLabels: false }).map((note) => `See also: ${note}`),
   ]
   return {
     sentences: passages.filter((p) => !p.isListItem).map(({ sentence }) => tidy(sentence).trim()),
     notes: notes.map((note) => tidy(note).trim()),
-    noteLinks: notes.flatMap((sentence) => linksInSentence({ sentence }, new Map())),
+    noteLinks: notes.flatMap((sentence) => {
+      const links = linksInSentence({ sentence }, new Map())
+      if (fields.has(sentence)) {
+        for (const link of links) link.inInfobox = true
+      }
+      return links
+    }),
   }
 }
 
