@@ -46,7 +46,7 @@ export function namesOf({ title, aliases, description = '' }, ownText) {
 }
 
 /** The passage of one article that uses any of the names, if it uses them often enough. */
-function findPassage({ sentences, notes, fullText }, names, usesNeeded) {
+function findPassage({ sentences, notes, fullText, original }, names, usesNeeded) {
   const present = names.filter((name) => fullText.includes(name))
   if (!present.length || countOf(fullText, present) < usesNeeded) return null
   // The best proof is a full sentence that uses the subject's own name, which comes first.
@@ -55,7 +55,7 @@ function findPassage({ sentences, notes, fullText }, names, usesNeeded) {
   for (const passages of [sentences, notes]) {
     for (const pattern of patterns) {
       const passage = passages.find((text) => pattern.test(text))
-      if (passage) return quote(passage, pattern.exec(passage))
+      if (passage) return quote(original?.get(passage) ?? passage, pattern.exec(passage))
     }
   }
   return null
@@ -78,49 +78,148 @@ function definingMention(article, names) {
     const modifiers = before.slice(opening[0].length)
       .replace(/^(?:a (?:type|kind|species|form|member) of |(?:best )?known for )/i, '')
     if (modifiers.length > 65 || /\b(?:no|not|never|in|from|with|by|of|for|at|to|who|which|that|and|but)\b/i.test(modifiers)) continue
-    return quote(sentence, match)
+    return quote(article.original?.get(sentence) ?? sentence, match)
   }
   for (const note of article.notes) {
-    const label = /^(?:Colou?r|Species|Genre|Material|Occupation|Type|Industry|Medium|Ingredients?): /i.exec(note)
+    const label = /^(?:Colou?rs?|Species|Genres?|Materials?|Occupations?|Types?|Industry|Medium|Ingredients?|Office): /i.exec(note)
     if (!label) continue
     const match = word.exec(note.slice(label[0].length))
-    if (match) return quote(note, { 0: match[0], index: label[0].length + match.index })
+    if (match) return quote(article.original?.get(note) ?? note, { 0: match[0], index: label[0].length + match.index })
   }
   return null
 }
 
-/** Prefer direct definitions over passing uses, especially for everyday words. */
-export const findMention = (article, { names, everydayNames }) =>
-  findPassage(article, names, 1) ?? definingMention(article, everydayNames)
-    ?? findPassage(article, everydayNames, MENTIONS_OF_EVERYDAY_WORDS)
+/** A word inside another article's link is evidence for that article first.
+ * Keep offsets intact so a quote can still show the original sentence. */
+function independentText(article, other) {
+  const targets = new Set([other.title, ...other.aliases])
+  const names = new Set([...other.names, ...other.everydayNames].map(n => n.toLowerCase()))
+  const phrases = new Set()
+  const subject = article.title.replace(/\s*\([^()]*\)$/, '')
+  if (subject.includes(' ') && subject.split(' ').some(w => names.has(w.toLowerCase()))) {
+    phrases.add(subject)
+    phrases.add(lowerFirst(subject))
+  }
+  for (const { label, target } of [...article.links, ...article.noteLinks]) {
+    if (targets.has(target)) continue
+    if (!/\p{Lu}/u.test(label) && label.includes(' ')) continue
+    if (label.split(/[^\p{L}\p{N}]+/u).some(w => names.has(w.toLowerCase()))) phrases.add(label)
+  }
+  if (!phrases.size) return article
+  const original = new Map()
+  const clean = (line) => {
+    let text = line
+    for (const phrase of phrases) {
+      if (text.includes(phrase)) text = text.replaceAll(phrase, ' '.repeat(phrase.length))
+    }
+    if (text !== line) original.set(text, line)
+    return text
+  }
+  const sentences = article.sentences.map(clean)
+  const notes = article.notes.map(clean)
+  return { ...article, sentences, notes, original, fullText: [...sentences, ...notes].join('\n') }
+}
+
+/** Common words need independent evidence. Don't count pieces of proper
+ * names, quoted titles or hyphenated compounds as repeated uses. */
+function repeatedMention(article, names, finishing, related = false) {
+  const present = names.filter(n => article.fullText.includes(n))
+  if (!present.length) return null
+  const pattern = new RegExp(patternFor(present), 'gu')
+  let count = 0
+  let required = MENTIONS_OF_EVERYDAY_WORDS
+  let first = null
+  for (const [index, text] of article.sentences.entries()) {
+    for (const match of text.matchAll(pattern)) {
+      const before = text.slice(0, match.index)
+      const after = text.slice(match.index + match[0].length)
+      if (/[-“"°]$/.test(before) || /^[”"]/.test(after) || (finishing && after.startsWith('-'))) continue
+      if (before && /^\p{Lu}/u.test(match[0]) && present.includes(lowerFirst(match[0]))) continue
+      if (!first && finishing && index >= 3) {
+        if (!related) return null
+        required = 5
+      }
+      first ??= quote(article.original?.get(text) ?? text, match)
+      if (++count >= required) return first
+      if (finishing) break
+    }
+  }
+  return null
+}
+
+export function findMention(article, other) {
+  const clean = independentText(article, other)
+  return definingMention(clean, other.everydayNames) ?? descriptionMention(clean, other)
+    ?? categoryTrait(clean, other)
+    ?? findPassage(clean, other.names, 1) ?? repeatedMention(clean, other.everydayNames, false)
+    ?? qualifiedMention(clean, other)
+}
+
+// A classification can corroborate a trait but cannot supply the proof
+// by itself. Show the player an actual passage describing that trait.
+function categoryTrait(article, other) {
+  const name = other.title.toLowerCase()
+  if (!other.everydayNames.includes(name)) return null
+  const property = new RegExp(`\\bwith (?:[a-z]+ ){0,2}${escapePattern(name)}\\b`, 'i')
+  if (!article.categories.some(category => property.test(category))) return null
+  const pattern = new RegExp(patternFor([name]), 'u')
+  const line = article.sentences.find(t => t.includes(name + '-')) ?? article.sentences.find(t => pattern.test(t))
+  const match = line && pattern.exec(line)
+  return match && { ...quote(article.original?.get(line) ?? line, match), descriptive: true }
+}
+
+// A descriptive phrase may use a different modifier from a redirect,
+// e.g. "building instructions" and "operating instructions".
+function qualifiedMention(article, other) {
+  for (const alias of other.aliases) {
+    const [, noun] = /^[a-z]+ing ([a-z]{5,}s)$/i.exec(alias) ?? []
+    if (!noun || !article.fullText.includes(noun.toLowerCase())) continue
+    const pattern = new RegExp(`\\b[a-z]+ing ${noun.toLowerCase()}\\b`)
+    for (const line of article.sentences) {
+      const match = pattern.exec(line)
+      if (match) return quote(article.original?.get(line) ?? line, match)
+    }
+  }
+  return null
+}
+
+/** A short descriptive phrase can establish a property in a lead sentence. */
+function descriptionMention(article, other, finishing = false) {
+  const names = other.everydayNames.map(lowerFirst).filter(n => article.fullText.includes(n))
+  if (!names.length) return null
+  const pattern = new RegExp(patternFor(names), 'u')
+  for (const [index, line] of article.sentences.entries()) {
+    const match = pattern.exec(line)
+    if (!match) continue
+    const before = line.slice(0, match.index)
+    const adjective = index < 3 && /(?:^|, )[Aa]n? (?:[\p{L}-]+ ){0,3}$/u.test(before)
+      && /^ [a-z]+/.test(line.slice(match.index + match[0].length))
+    const ingredient = (!finishing || before.toLowerCase().includes(article.title.toLowerCase()))
+      && /\b(?:made|prepared|mixed|brewed) (?:with|from|of) (?:\w+ ){0,2}$/.test(before)
+    const compound = index < 3 && /^-(?:filled|based|powered|coated|covered|shaped)\b/.test(line.slice(match.index + match[0].length))
+    if (!adjective && !ingredient && !compound) continue
+    return { ...quote(article.original?.get(line) ?? line, match), descriptive: true }
+  }
+  if (!finishing && /\(colou?r\)$/i.test(other.title)) {
+    for (const note of article.notes) {
+      const match = pattern.exec(note)
+      if (match && /^ [a-z]+/.test(note.slice(match.index + match[0].length))) {
+        return quote(article.original?.get(note) ?? note, match)
+      }
+    }
+  }
+  return null
+}
 
 /** For a finish, repeated uses of the actual name must occur in separate
  * sentences. Plurals and redirects can have unrelated meanings. */
-export function findStrongMention(article, { title, names, everydayNames }) {
+export function findStrongMention(source, other, related = false) {
+  const { title, names, everydayNames } = other
+  const article = independentText(source, other)
   const all = [...names, ...everydayNames]
-  const definition = definingMention(article, all)
+  const definition = definingMention(article, all) ?? descriptionMention(article, other, true)
   if (definition) return definition
   const name = title.replace(/\s*\([^()]*\)$/, '')
   const forms = all.filter((form) => form.toLowerCase() === name.toLowerCase())
-  if (!forms.length) return null
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}\\p{S}])(?:${forms.map(escapePattern).join('|')})(?![\\p{L}\\p{N}\\p{S}])`, 'u')
-  // Repeating a different linked name (even later, without the link)
-  // doesn't establish a connection to each word inside that name.
-  const longerNames = new Map()
-  for (const { label } of article.links) {
-    if (label.length <= name.length) continue
-    const part = pattern.exec(label)
-    if (part) longerNames.set(label, part.index)
-  }
-  const phrases = [...longerNames]
-  let first = null
-  let count = 0
-  for (const text of article.sentences) {
-    const match = pattern.exec(text)
-    if (!match) continue
-    if (phrases.some(([label, offset]) => text.startsWith(label, match.index - offset))) continue
-    first ??= quote(text, match)
-    if (++count === MENTIONS_OF_EVERYDAY_WORDS) return first
-  }
-  return null
+  return repeatedMention(article, forms, true, related)
 }

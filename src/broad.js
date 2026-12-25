@@ -16,7 +16,7 @@ const TOPIC_PATTERN = /^(List|Lists|Outline|Index|Timeline|History|Demographics|
  */
 export function whyTooBroad(title) {
   if (PLACES.has(title)) return 'place'
-  if (DATE_PATTERN.test(title)) return 'date'
+  if (DATE_PATTERN.test(title) && !/^\d{1,2}$/.test(title)) return 'date'
   if (SAD.has(title)) return 'sad'
   return TOPICS.has(title) || TOPIC_PATTERN.test(title) ? 'topic' : null
 }

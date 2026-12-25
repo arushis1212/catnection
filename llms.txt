@@ -4,7 +4,7 @@
 
 - Play at https://catnection.vercel.app/ on a phone or computer. There is no account, app or payment.
 - Everyone gets the same pair on the same date. The pair changes at midnight, local time.
-- The game checks Wikipedia links and mentions in either direction, including defining traits and evidence from other articles that discuss both subjects. It shows the passages behind each connection.
+- The game checks Wikipedia links and mentions in either direction, including defining traits and evidence from other articles that discuss both subjects. Recurring dialogue on Wikiquote can support an intermediate stop. The game shows the passages behind each connection.
 - To finish, look for a defining trait, a link in the opening sentences, repeated discussion or links in both directions. A passing mention or a third article alone can only support an intermediate stop.
 - Each stop is worth 10 to 100 points. The fewer people look it up on Wikipedia, the more it is worth. The score is the average of the stops.
 - Countries, US states, big cities and dates are refused, because they connect to everything.

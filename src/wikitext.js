@@ -146,7 +146,7 @@ function dissect(wikitext) {
   const tables = separateBlocks(templates.outside, '{|', '|}')
   const pictures = separatePictures(tables.outside)
   return {
-    prose: showLinkBars(withoutFormatting(pictures.outside)),
+    prose: showLinkBars(withoutFormatting(pictures.outside)).replace(/\[\[Category:[^\]\n]*\]\]/gi, ''),
     factBoxes: templates.inside.filter((block) => FACT_TEMPLATE.test(block)).map(withoutFormatting),
     otherBlocks: [...tables.inside, ...pictures.inside].map(withoutFormatting),
     seeAlso: `\n${withoutFormatting(seeAlso)}`,
@@ -266,7 +266,8 @@ export function extractLinks(wikitext) {
     const opening = found.isIntro && index < 2 && !found.isListItem
       && !isEnumeration(found.sentence, [...found.sentence.matchAll(LINK)])
     return links.map((link) => {
-      if (opening || (!found.isListItem && repeated(link.target))) return link
+      const common = EVERYDAY_WORDS.has(link.target.toLowerCase())
+      if (opening || (!common && !found.isListItem && repeated(link.target))) return link
       return { ...link, isPassing: true }
     })
   })

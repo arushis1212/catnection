@@ -333,3 +333,81 @@ test('two capitals are a name, two letters are not', async () => {
   const ox = article('Ox', 'An ox is an animal. The ox pulls. An ox eats.')
   assert.equal((await judge(article('Robot', 'It has no ox.'), [ox], 'Ox')).kind, 'miss')
 })
+
+test('an animal cannot borrow a namesake character’s story', async () => {
+  const bird = article('Robin', 'Popular culture includes [[Robin (character)|Robin]].', [], 'Species of bird')
+  const hero = article('Robin (character)', 'Robin is a [[superhero]].')
+  const goal = article('Superhero', 'A hero with special powers.')
+  const start = article('Garden', 'The [[Robin]] nests here.')
+  const call = await judge(start, [bird, hero], 'Robin', {}, { end: goal })
+  assert.equal(call.stop.title, bird.title)
+  assert.equal(call.arrival, null)
+})
+
+test('a link to a named work outranks the default meaning of its title', async () => {
+  const writer = article('Writer', 'She wrote [[Honey (novel)|Honey]].')
+  const novel = article('Honey (novel)', 'Her first novel.')
+  const honey = article('Honey', 'Bees make honey. We eat honey.')
+  const end = article('Bee', 'Bees make [[honey]].')
+  const result = await judge(writer, [novel, honey], 'Honey', {}, { end })
+  assert.equal(result.stop.title, novel.title)
+  assert.equal(result.arrival, null)
+  assert.equal((await judge(writer, [novel, honey], novel.title)).stop.title, novel.title)
+})
+
+test('an ambiguous adjective can point to a color even when the first meaning is a fruit', async () => {
+  const bird = article('Jay', 'The jay is a small lime bird.')
+  const fruit = article('Lime (fruit)', 'A lime is tart. This lime is green.')
+  const color = article('Lime (color)', 'A lime hue. The lime color is bright.')
+  const reply = await judge(bird, [fruit, color], 'Lime', { Lime: [fruit.title, color.title] })
+  assert.equal(reply.stop.title, color.title)
+})
+
+test('a plural infobox field supports an ordinary material', async () => {
+  const plate = article('Plate', '{{Infobox object|materials=Wood}}\nA plate.')
+  const wood = article('Wood', 'Wood grows on trees. We use wood. A plank is wood.')
+  assert.equal(proofOf(await judge(plate, [wood], 'Wood')), 'Materials: [Wood]')
+})
+
+test('small counts are distinct from dates and need evidence in the article', async () => {
+  const insect = article('Insect', 'An insect has six legs.')
+  const six = article('6', 'A number.', ['Six'])
+  assert.equal(proofOf(await judge(insect, [six], '6')), 'An insect has [six] legs.')
+  const year = await judge(insect, [], '1980')
+  assert.equal(year.reason, 'date')
+})
+
+test('a shared explanation can connect two topics when only the first mentions have links', async () => {
+  const glacier = article('Glacier', 'A slow mass of ice.')
+  const valley = article('Valley', 'An area of low ground.')
+  const source = article('Erosion', 'A [[glacier]] moves slowly. A [[valley]] lies below. The glacier carved a valley through the mountains.')
+  const result = await judge(glacier, [valley], valley.title, {}, { sources: [source] })
+  assert.equal(result.stop.leg.article, source.title)
+  assert.equal(result.stop.leg.label, 'glacier carved a valley')
+})
+
+test('a category definition and member list can supply two pieces of evidence', async () => {
+  const animal = article('Animal', 'A living organism.')
+  const mole = article('Mole', 'A burrower.')
+  const source = article('Mammal', 'A mammal is an animal. Examples include mice, moles and bats.')
+  const call = await judge(mole, [animal], 'Animal', {}, { sources: [source] })
+  assert.equal(call.stop.leg.label, 'animal')
+  assert.equal(call.stop.leg.related.label, 'moles')
+})
+
+test('repeated background words alone cannot finish a round', async () => {
+  const water = article('Water', 'Water is clear. Cold water freezes. We drink water.')
+  const camp = article('Camp', 'A settlement. It has houses. People live there. They use water. They drink water. Their water is clean.')
+  const start = article('Vacation', 'We visit the [[camp]].')
+  assert.equal((await judge(start, [camp], 'Camp', {}, { end: water })).arrival, null)
+})
+
+test('a trait category needs matching prose and never wins by itself', async () => {
+  const ice = article('Ice', 'Ice is cold. The ice melts. Thick ice floats.')
+  const category = '[[Category:Characters with ice powers]]'
+  const mage = article('Mage', 'An adventurer. The mage carries a staff. It is made of ice.\n' + category)
+  const bare = article('Wizard', 'An adventurer.\n' + category)
+  assert.equal((await judge(bare, [ice], 'Ice')).kind, 'miss')
+  assert.equal((await judge(mage, [ice], 'Ice')).stop.leg.label, 'ice')
+  assert.equal((await judge(mage, [], 'Ice', {}, { end: ice })).reason, 'weak')
+})

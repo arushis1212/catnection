@@ -16,6 +16,7 @@ const REFUSALS = {
   topic: 'That’s a bit too broad. Try something more specific.',
   sad: 'Let’s keep this one cheerful. Try something else.',
   weak: 'You need a closer connection to finish. Try another stop. Your kittens are safe.',
+  ambiguous: 'I couldn’t tell which meaning fits. Try a more specific name. Your kittens are safe.',
 }
 
 const photos = (n) => `${n} ${n === 1 ? 'photo' : 'photos'}`

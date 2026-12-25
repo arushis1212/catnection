@@ -1,15 +1,18 @@
 import { whyTooBroad } from './broad.js'
+import { contextualTarget, contextScore, dialogue, quantity, sharedExplanation, topicOverlap } from './evidence.js'
 import { findMention, findStrongMention, namesOf } from './mentions.js'
 import { pointsFor } from './points.js'
 import { buildGraph, canFinish } from './routes.js'
-import { findSharedLink, normalizeTitle, readArticle } from './wikitext.js'
+import { escapePattern, findSharedLink, normalizeTitle, readArticle } from './wikitext.js'
 
 const MEANINGS_TO_READ = 12
 const SOURCES_TO_READ = 5
 
 /** A work and its title character can have separate articles. Only follow an
  * explicit character link with the same name, never every link in a film. */
+const story = (page) => /\b(?:film|television series|animated series|cartoon|comic strip|novel|video game|sitcom|TV series)\b/i.test(page.description || page.title)
 function titleCharacter(page) {
+  if (page.description && !story(page)) return null
   const name = page.title.replace(/\s*\([^()]*\)$/, '')
   const title = `${name} (character)`
   return page.title !== title && page.links.some((link) => link.target === title) ? title : null
@@ -21,6 +24,7 @@ function study({ text = '', ...page }) {
   const prose = sentences.join('\n')
   return {
     ...page, sentences, notes, noteLinks, fullText: `${prose}\n${notes.join('\n')}`,
+    categories: [...text.matchAll(/^\[\[Category:([^\]|\n]+)/gmi)].map(m => m[1]),
     character: titleCharacter(page), ...namesOf(page, prose),
   }
 }
@@ -34,6 +38,12 @@ function noteLink(page, other) {
 }
 
 function mention(page, other, find = findMention) {
+  // A title fragment can recur throughout an article in the wrong sense.
+  // Require a link or shared subject matter to cross to a different meaning.
+  const name = other.title.replace(/\s*\([^()]*\)$/, '').toLowerCase()
+  const subject = page.title.replace(/\s*\([^()]*\)$/, '').toLowerCase()
+  if (other.title.endsWith(')') && subject !== name && subject.split(' ').includes(name)
+    && !topicOverlap(page, other).shared) return null
   const found = find(page, other)
   return found && { article: page.title, ...found }
 }
@@ -47,7 +57,11 @@ const articleTie = (a, b) => findLink(a, b) || findName(a, b)
 function finishTie(a, b) {
   const link = sentenceLink(a, b)
   if (canFinish(link)) return link
-  return mention(a, b, findStrongMention) || mention(b, a, findStrongMention)
+  const { shared, fraction } = topicOverlap(a, b)
+  if (link && shared >= 5 && fraction >= 0.05) return link
+  const related = shared >= 3 && fraction >= 0.02
+  const strong = (source, other) => findStrongMention(source, other, related)
+  return mention(a, b, strong) || mention(b, a, strong)
 }
 
 /** Decides whether a typed stop connects to where the player is now. */
@@ -57,7 +71,8 @@ export function createReferee(wiki) {
     const missing = [...new Set(titles.filter((t) => !opened.has(t)))]
     const pages = missing.length ? await wiki.fetchPages(missing, { keepText: true }) : []
     for (const page of pages.map(study)) {
-      for (const name of [...page.aliases, page.title]) opened.set(name, page)
+      opened.set(page.title, page)
+      for (const name of page.aliases) if (!opened.has(name)) opened.set(name, page)
     }
     return titles.map((t) => opened.get(t) ?? { ...study({ title: t, aliases: [], links: [] }), isMissing: true })
   }
@@ -74,6 +89,7 @@ export function createReferee(wiki) {
   }
 
   const checked = new Map()
+  const scripts = new Map()
   async function findTie(a, b, finishing = false) {
     if (a.isMissing || b.isMissing) throw new Error('Wikipedia couldn’t load both articles. Try again.')
     const key = [a.title, b.title].sort().concat(finishing).join('|')
@@ -81,26 +97,43 @@ export function createReferee(wiki) {
     const check = finishing ? finishTie : articleTie
     let proof = check(a, b) || await characterTie(a, b, check)
     if (!proof && !finishing) proof = await sharedTie(a, b)
+    if (!proof && !finishing && wiki.dialogueFor) {
+      for (const [work, other] of [[a, b], [b, a]]) {
+        if (!story(work)) continue
+        if (!scripts.has(work.title)) scripts.set(work.title, await wiki.dialogueFor(work.title))
+        proof = dialogue(scripts.get(work.title), work, other)
+        if (proof) break
+      }
+    }
     checked.set(key, proof)
     return proof
   }
 
   async function sharedTie(a, b) {
-    const sources = await wiki.sharedSources([a.title, b.title], SOURCES_TO_READ)
     const first = new Set([a.title, ...a.aliases])
     const second = new Set([b.title, ...b.aliases])
+    const sources = (await wiki.sharedSources([a.title, b.title], SOURCES_TO_READ))
+      .filter(({ title }) => !first.has(title) && !second.has(title) && !whyTooBroad(title))
     for (const { title, text } of sources) {
-      if (first.has(title) || second.has(title) || whyTooBroad(title)) continue
       const proof = findSharedLink(text, first, second)
+      if (proof) return { article: title, ...proof }
+    }
+    for (const { title, text } of sources) {
+      const proof = sharedExplanation(text, a, b)
       if (proof) return { article: title, ...proof }
     }
     return null
   }
 
   /** Favors meanings that connect to the current stop and can also reach the destination. */
-  async function pickMeaning(game, here, meanings) {
+  async function pickMeaning(game, here, meanings, guess) {
     if (!meanings.length) return null
     const [current, end] = await open([here, game.to.title])
+    const preferred = contextualTarget(current, guess, true)
+    if (preferred && !whyTooBroad(preferred)) {
+      const [page] = await open([preferred])
+      if (!page.isMissing && !whyTooBroad(page.title)) return page.title
+    }
     const targets = new Set([...current.links, ...current.noteLinks, ...end.links, ...end.noteLinks].map(({ target }) => target))
     const likely = [...new Set([...meanings.filter((meaning) => targets.has(meaning)), ...meanings])].slice(0, MEANINGS_TO_READ)
     const onTheLine = new Set([game.from.title, ...game.stops.map((s) => s.title)])
@@ -108,9 +141,11 @@ export function createReferee(wiki) {
       !isMissing && !onTheLine.has(title) && (title === end.title || !whyTooBroad(title)))
     const links = candidates.filter((page) => findLink(current, page))
     const mentions = candidates.filter((page) => !links.includes(page) && findName(current, page))
-    const connected = [...links, ...mentions]
-    const best = connected.find((page) => page.title === end.title && finishTie(current, end))
-      ?? connected.find((page) => page.title !== end.title && finishTie(page, end)) ?? connected[0]
+    const connected = links.length ? links : mentions
+    const score = (page) => contextScore(current, page, guess)
+      + (page.title === end.title ? Number(!!finishTie(current, end)) : 2 * Number(!!finishTie(page, end)))
+    const best = connected.map(page => ({ page, score: score(page) }))
+      .sort((a, b) => b.score - a.score)[0]?.page
     if (best) return best.title
     for (const page of candidates) {
       if (await characterTie(current, page)) return page.title
@@ -118,23 +153,92 @@ export function createReferee(wiki) {
     return null
   }
 
+  async function resolveSense(current, page, leg, end) {
+    const meanings = await wiki.otherMeanings(page.title)
+    const others = meanings.filter(t => t !== page.title && t !== current.title && !whyTooBroad(t))
+    if (!others.length) return page
+    const candidates = await open(others.slice(0, MEANINGS_TO_READ))
+    // Prefer a sense which explicitly references this subject. A passing
+    // use of the same spelling can't establish an unrelated meaning.
+    const linked = candidates.filter(p => !p.isMissing && !whyTooBroad(p.title))
+      .map(p => ({ page: p, link: sentenceLink(current, p) }))
+      .filter(p => p.link).sort((a, b) => a.link.cost - b.link.cost)
+    const exact = linked.filter(({ link }) => link.label.toLowerCase() === current.title.toLowerCase())
+    if (exact.length === 1) return exact[0].page
+    if (linked.length === 1 || (linked.length > 1 && linked[0].link.cost + 2 < linked[1].link.cost)) return linked[0].page
+    const modifier = /ing$/i.test(leg.label) && /^ (?!the |a |an |those |these |to |of |in )[a-z]+\b/.test(leg.after)
+    const quoted = /["“]$/.test(leg.before) && /^["”]/.test(leg.after)
+    const ordinary = page.everydayNames.includes(leg.label.toLowerCase())
+    const lead = current.sentences.slice(0, 3).join(' ').toLowerCase()
+    const subject = new RegExp(`\\b${escapePattern(current.title)}s?\\b`, 'i')
+    const background = ordinary && !lead.includes(leg.label.toLowerCase()) && !subject.test(leg.before)
+    if (linked.length || modifier || quoted || background || finishTie(page, end)) return null
+    return page
+  }
+
+  async function resolveGuess(game, here, guess) {
+    const known = opened.get(normalizeTitle(guess))
+    if (known) return { title: known.title, isExact: true }
+    let lookup = await wiki.lookup(guess)
+    if (!lookup.isExact && guess.includes(' ')) {
+      const [current] = await open([here])
+      const noun = guess.split(' ').at(-1)
+      const counted = /^(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) [a-z]+$/i.test(guess)
+      if ((counted && current.fullText.toLowerCase().includes(guess.toLowerCase())) ||
+          (!lookup.meanings && noun.length >= 6 && current.fullText.toLowerCase().includes(noun.toLowerCase()))) {
+        const shorter = await wiki.lookup(noun)
+        if (counted || shorter.meanings) lookup = shorter
+      }
+    }
+    if (lookup.isExact) return lookup
+    const title = await pickMeaning(game, here, lookup.meanings ?? [], guess)
+    return { title, found: lookup.title, isExact: false }
+  }
+
   return async function judge(game, guess) {
     const here = game.stops.at(-1)?.title ?? game.from.title
-    const known = opened.get(normalizeTitle(guess))
-    const { title: found, isExact, meanings = [] } = known ? { title: known.title, isExact: true } : await wiki.lookup(guess)
-    const title = isExact ? found : await pickMeaning(game, here, meanings)
+    const resolved = await resolveGuess(game, here, guess)
+    const { found, isExact } = resolved
+    let { title } = resolved
     if (!title) return { kind: 'unsure', title: found }
     if (title === game.from.title || game.stops.some((s) => s.title === title)) return { kind: 'repeat', title }
 
     const isDestination = title === game.to.title
     const reason = isDestination ? null : whyTooBroad(title)
     if (reason) return { kind: 'refused', title, reason }
-    const [current, page, end] = await open([here, title, game.to.title])
-    const leg = await findTie(current, page, isDestination)
-    if (isDestination && !leg && await findTie(current, page)) return { kind: 'refused', title, reason: 'weak' }
+    const [current, selected, end] = await open([here, title, game.to.title])
+    let page = selected
+    if (!isDestination && isExact) {
+      const preferred = contextualTarget(current, guess)
+      if (preferred && preferred !== title && preferred !== end.title && !whyTooBroad(preferred)) {
+        const [exact] = await open([preferred])
+        if (!exact.isMissing && exact.title !== end.title && !whyTooBroad(exact.title)) page = exact
+      }
+    }
+    title = page.title
+    if (title === game.from.title || game.stops.some(s => s.title === title)) return { kind: 'repeat', title }
+    let leg = (!isDestination && quantity(current, page)) || await findTie(current, page, isDestination)
+    if (isDestination && !leg && (topicOverlap(current, page).shared >= 3 ||
+        current.links.some(l => l.label.startsWith(title + ' ')) || await findTie(current, page))) {
+      return { kind: 'refused', title, reason: 'weak' }
+    }
+    if (leg?.article === current.title && isExact && !isDestination && /^[a-z]+$/i.test(title)
+      && !findLink(current, page) && !leg.descriptive && !leg.wikiquote && !leg.related && !leg.before.endsWith(': ')
+      && current.links.length > 10 && page.links.length > 10 && !topicOverlap(current, page).shared) {
+      const sense = await resolveSense(current, page, leg, end)
+      if (!sense) return { kind: 'refused', title, reason: 'ambiguous' }
+      if (sense !== page) {
+        if (sense.title === end.title || sense.title === game.from.title || game.stops.some(s => s.title === sense.title)) {
+          return { kind: 'unsure', title: sense.title }
+        }
+        page = sense
+        title = page.title
+        leg = articleTie(current, page)
+      }
+    }
     if (!leg && isExact && !isDestination && !title.endsWith(')') && guess.toLowerCase() === title.toLowerCase()) {
       const alternatives = (await wiki.otherMeanings(title)).filter((meaning) => meaning !== title)
-      const alternative = await pickMeaning(game, here, alternatives)
+      const alternative = await pickMeaning(game, here, alternatives, guess)
       if (alternative && alternative !== title) return { kind: 'unsure', title: alternative }
     }
     if (!leg) return { kind: 'miss', title, here }

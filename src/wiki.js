@@ -187,5 +187,12 @@ export function createWiki({ fetchFn = (...args) => fetch(...args), signal, wait
     return (result.prefixsearch ?? []).map((hit) => hit.title)
   }
 
-  return { lookup, resolve, otherMeanings, fetchPages, linkingTo, sharedSources, describe, suggest }
+  async function dialogueFor(title) {
+    const search = new URLSearchParams({ action: 'query', format: 'json', formatversion: 2, origin: '*',
+      prop: 'revisions', rvprop: 'content', rvslots: 'main', titles: title, redirects: 1 })
+    const response = await withPatience(ask('https://en.wikiquote.org/w/api.php?' + search), patience)
+    return contentOf(response.query?.pages?.find(p => p.title === title))
+  }
+
+  return { lookup, resolve, otherMeanings, fetchPages, linkingTo, sharedSources, describe, suggest, dialogueFor }
 }
