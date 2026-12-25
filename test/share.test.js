@@ -29,3 +29,7 @@ test('a shared challenge keeps its own address', () => {
   assert.ok(tag('og:title'))
   assert.equal(tag('og:url'), undefined)
 })
+
+test('the title still reads well in apps that drop the name in front, as iMessage does', () => {
+  assert.match(tag('og:title'), /^Wikillion: \p{Lu}/u)
+})

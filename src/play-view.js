@@ -164,7 +164,7 @@ export function playGame(wiki, firstGame, { label, url, onChange, endNote, onAns
   async function guess(event) {
     event.preventDefault()
     const text = ui.stop.value.trim()
-    if (!text || isBusy) return
+    if (!text || isBusy || game.status !== 'playing') return
     isBusy = true
     clock.pause()
     ui.peg.disabled = true
