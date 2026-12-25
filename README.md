@@ -20,6 +20,8 @@ There is nothing to install or build.
 - `npm start`, then open http://localhost:4173
 - `npm test` runs the tests
 
+Everything pushed to `main` goes live on Vercel by itself. Uploading the files to Vercel by hand also works, but leaves out its visitor counter.
+
 The text file with a long name in the main folder is a public key for [IndexNow](https://www.indexnow.org), which tells Bing and others when the page changes.
 
 Quotes and photos shown in the game come live from Wikipedia. Text is under CC BY-SA 4.0.
