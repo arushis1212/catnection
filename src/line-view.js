@@ -71,13 +71,36 @@ export function drawLine(root, cards, { newest = -1, focus = newest } = {}) {
   const plan = place(cards.length, root.clientWidth)
   root.replaceChildren(el('div', { class: 'yard', style: `width:${plan.width}px;height:${plan.height}px` },
     rope(plan), ...cards.map((c, i) => photo(c, plan.spots[i], i, plan.card, i === newest))))
-  alignPosts(root)
+  root.classList.toggle('long', plan.width > root.clientWidth)
   if (focus >= 0) root.scrollLeft = plan.spots[focus].x - root.clientWidth / 2
+  alignPosts(root)
 }
 
-/** The posts stand outside the scrolling line, so they are told where the rope is. */
+/** The posts stand outside the scrolling line, so they are told where the rope is, and move along with it. */
 export function alignPosts(root) {
+  const [left, right] = document.querySelectorAll('.post')
+  const pastTheEdge = root.scrollWidth - root.clientWidth - root.scrollLeft
   document.documentElement.style.setProperty('--post-top', `${root.offsetTop - 2}px`)
+  left.style.transform = `translateX(${-root.scrollLeft}px)`
+  right.style.transform = `translateX(${pastTheEdge}px)`
+}
+
+/** Lets a mouse pull a long line along, as a finger already can. */
+export function letMousePull(root) {
+  let grip = null
+  const letGo = () => { grip = null }
+  root.addEventListener('pointerdown', (event) => {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return
+    grip = { x: event.clientX, scrollLeft: root.scrollLeft }
+    root.setPointerCapture(event.pointerId)
+  })
+  root.addEventListener('pointermove', (event) => {
+    // A menu can swallow the release, and then the line would stick to the mouse.
+    if (!event.buttons) letGo()
+    if (grip) root.scrollLeft = grip.scrollLeft + grip.x - event.clientX
+  })
+  root.addEventListener('pointerup', letGo)
+  root.addEventListener('pointercancel', letGo)
 }
 
 export function drawLives(root, left, total) {

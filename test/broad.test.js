@@ -29,3 +29,7 @@ test('ordinary stops are fine, including small towns', () => {
 test('no daily pair starts or ends somewhere the game would refuse', () => {
   assert.deepEqual(PAIRS.flat().filter(isTooBroad), [])
 })
+
+test('things that turn up in every article are too broad', () => {
+  for (const title of ['Time', 'Year', 'World', 'Day', 'City', 'Number', 'Life']) assert.equal(whyTooBroad(title), 'topic', title)
+})

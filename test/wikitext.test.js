@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { extractLinks, normalizeTitle } from '../src/wikitext.js'
+import { extractLinks, normalizeTitle, readArticle } from '../src/wikitext.js'
 
 const only = (text) => extractLinks(text)[0]
 
@@ -67,4 +67,45 @@ test('keeps links whose names contain sentence punctuation', () => {
 test('survives malformed or file-heavy markup quickly', () => {
   assert.deepEqual(extractLinks('<!-- '.repeat(60000)), [])
   assert.equal(extractLinks(`${'[[File:a.jpg|x]] '.repeat(20000)}[[Tea]]`).length, 1)
+})
+
+test('an early section called Sources does not end the article', () => {
+  const text = '== Sources ==\nThe story comes from [[Saga]]s.\n== Plot ==\nA [[prince]] broods.\n== Sources ==\n* [[Bad]]\n== External links ==\n* [[Worse]]'
+  assert.deepEqual(extractLinks(text).map((l) => l.target), ['Saga', 'Prince'])
+})
+
+test('a "less than" sign does not swallow the text after it', () => {
+  assert.deepEqual(extractLinks('It is small (< 5 km) and <5% [[iron]].<br />More [[nickel]] > here.').map((l) => l.target), ['Iron', 'Nickel'])
+})
+
+test('a picture with a broken caption only loses its own line', () => {
+  assert.deepEqual(extractLinks('[[File:a.jpg|thumb|Uses of [[rope]]\n\nThe [[samurai]] rode.\n== Later ==\nMore [[horse]]s.').map((l) => l.target), ['Samurai', 'Horse'])
+})
+
+test('keeps links and words that sit inside small templates', () => {
+  const [link] = extractLinks("{{nowrap|[[Green tea|tea]]}} is good. {{lang|ja|[[Zen]]}}{{'}}s {{langx|fr|Tour}} is {{convert|300|to|400|m}} tall.")
+  assert.deepEqual([link.target, link.label, link.after], ['Green tea', 'tea', ' is good.'])
+  assert.deepEqual(readArticle("{{nowrap|[[Green tea|tea]]}} is good. {{lang|ja|[[Zen]]}}{{'}}s {{langx|fr|Tour}} is {{convert|300|to|400|m}} tall.").sentences,
+    ['tea is good.', "Zen's Tour is 300 to 400 m tall."])
+})
+
+test('leaves out the settings of translation templates', () => {
+  assert.deepEqual(readArticle('Tetris ({{langx|ru|link=no|Тетрис}}) is a game. Boba tea (or boba; {{lang-zh|t=珍珠奶茶}}, {{lang-zh|s=波霸}}) is sweet.').sentences,
+    ['Tetris is a game.', 'Boba tea is sweet.'])
+})
+
+test('a dropped footnote does not leave two full stops', () => {
+  assert.deepEqual(readArticle('It helps with stress.{{citation needed}}. Really... yes.').sentences, ['It helps with stress.', 'Really... yes.'])
+})
+
+test('leaves out picture maps, and treats a line break as a space', () => {
+  assert.deepEqual(readArticle('<imagemap>\nFile:x.jpg|200px\nrect 0 0 1 1 [[Tea]]\n</imagemap>\nOne<br />two.').sentences, ['One two.'])
+})
+
+test('damaged text never freezes the page', () => {
+  for (const text of ['[http:'.repeat(300), `a${' '.repeat(15000)}b`, '<ref '.repeat(7000), '<ref>'.repeat(14000), `{{lang|a|${'b'.repeat(9000)}`, `(${'a,;'.repeat(4000)}`, '[[a]] '.repeat(8000), `{{Infobox x|a${' '.repeat(15000)}`]) {
+    const start = performance.now()
+    readArticle(text)
+    assert.ok(performance.now() - start < 300, `${text.slice(0, 12)}… took ${Math.round(performance.now() - start)} ms`)
+  }
 })

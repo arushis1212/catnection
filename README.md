@@ -8,9 +8,10 @@ The more obscure your stops, the higher your score.
 ## How it works
 
 - Everyone gets the same pair each day. You can also play a random pair, or make your own and share the link.
-- Each stop has to be linked to the last one on Wikipedia, and the game shows the sentence that proves it.
+- Each stop has to be linked to the last one on Wikipedia, or mentioned there, and the game shows the sentence that proves it.
 - Points come from how rarely people look a stop up. Countries, states, big cities and dates don't count.
 - You get 45 seconds a photo, five photos and three kittens. A wrong guess sends a kitten to sleep.
+- Or play in peace, with no timer, no photo limit and no way to lose. You can also carry on in peace after losing.
 
 ## Run it yourself
 

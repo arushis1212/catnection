@@ -5,7 +5,6 @@ import { pointsFor, tierFor } from '../src/points.js'
 import { dayNumber, pairForDay } from '../src/daily.js'
 import { createClock } from '../src/clock.js'
 import { createReferee } from '../src/referee.js'
-import { findMention } from '../src/wikitext.js'
 import { currentStreak, loadDaily, loadStats, nextStreak, recordWin, saveDaily } from '../src/store.js'
 
 const leg = { article: 'A', before: '', label: 'x', after: '' }
@@ -66,12 +65,6 @@ test('streaks continue on consecutive days only', () => {
   assert.equal(nextStreak({ streak: 4, lastWin: 9 }, 10), 5)
   assert.equal(nextStreak({ streak: 4, lastWin: 8 }, 10), 1)
   assert.equal(nextStreak({ streak: 4, lastWin: 10 }, 10), 4)
-})
-
-test('finds a plain mention that is not a link', () => {
-  assert.equal(findMention('He moved. He opened a Starbucks there.', 'Starbucks').label, 'Starbucks')
-  assert.equal(findMention('She left with her sister.', 'Her (film)'), null)
-  assert.equal(findMention('Nothing here.', 'Starbucks'), null)
 })
 
 const page = (title, targets = [], text = '') => ({

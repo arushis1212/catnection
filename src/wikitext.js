@@ -3,79 +3,174 @@ import { countWords, linkCost } from './closeness.js'
 // Turns raw Wikipedia markup into links, each with the sentence it appears in
 // and a cost: how loosely the link is tied to the article (lower is closer).
 
-const END_SECTIONS = /^==\s*(see also|references|notes|footnotes|citations|sources|bibliography|further reading|external links|works cited)\s*==\s*$/im
+const CLOSING_SECTION = /^(?:see also|gallery|further reading|external links|works cited|(?:.*\s)?(?:references|notes|footnotes|citations|sources|bibliography))$/i
+/** Templates that hold facts. Most others are formatting or footnotes. */
+const FACT_TEMPLATE = /^\s*(?:[\w ]*box\b|main\b|further\b|see also|quote|blockquote|cquote|multiple image)/i
+const PICTURE_OPTION = /^(?:thumb|thumbnail|frame|frameless|border|left|right|center|none|upright|\d+px)$/i
+const FILE_NAME = /\.(?:jpe?g|png|svg|gif|webp|tiff?|webm|og[gav]|mp[34])\b/i
+const LABELLED = /^([a-z][\w -]{0,40}?)\s*=\s*([\s\S]*)$/i
+const LAYOUT_SETTING = /^(?:\w*(?:style|width|align|class|span|size)|scope|bgcolor|border|wrap|id|cell\w+|data-.*)$/i
+const UNHELPFUL_LABEL = /caption|alt|image|text|quote|title|name|header|footer|label|data|sign|source/i
+const REMOVED_ELEMENTS = 'ref|gallery|math|timeline|syntaxhighlight|imagemap|score|chem|pre|graph|mapframe'
+/** Brackets that held a pronunciation or a translation, and are now all commas. */
+const EMPTIED_ASIDE = /[,;]\s*[,;]|\bor\s*[,;]|^\([\s,;]*\)$/
+/** Stands in for the bar inside a link, so templates and tables can be split at their own bars. */
+const LINK_BAR = '\u0001'
 const OTHER_NAMESPACE = /^:|^(file|image|category|wikt|wiktionary|wikipedia|wp|help|template|portal|special|user|talk|draft|module|mediawiki|commons|c|s|q|d|b|n|v|species|wikisource|wikiquote|[a-z]{2}):(?!\s)/i
 const ABBREVIATION = /(?:^|[\s(."“])(?:[A-Z]|Dr|Mr|Mrs|Ms|St|Jr|Sr|Gen|Sen|Rep|Gov|Lt|Col|Capt|Prof|Rev|No|vs|c|ca|approx|e\.g|i\.e|etc|Inc|Ltd|Co|Mt|Ft)\.$/
 const LINK = /\[\[([^[\]|]+)(?:\|([^[\]]*))?\]\]([a-z]*)/g
 const MAX_CONTEXT = 150
+/** Enough markup around a link to leave MAX_CONTEXT letters once it is tidied. */
+const MARKUP_AROUND = 1500
 
 export function normalizeTitle(raw) {
   const title = raw.split('#')[0].replace(/_/g, ' ').replace(/\s+/g, ' ').trim()
   return title.charAt(0).toUpperCase() + title.slice(1)
 }
 
-/** Removes balanced open…close blocks, which regular expressions cannot nest. */
-function stripBlocks(text, open, close) {
+export const escapePattern = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Separates balanced open…close blocks, which regular expressions cannot nest, from the text around them. */
+function separateBlocks(text, open, close) {
+  const edge = new RegExp(`${escapePattern(open)}|${escapePattern(close)}`, 'g')
+  const outside = []
+  const inside = []
   let depth = 0
-  let kept = ''
-  for (let i = 0; i < text.length;) {
-    if (text.startsWith(open, i)) {
-      depth += 1
-      i += open.length
-    } else if (depth > 0 && text.startsWith(close, i)) {
-      depth -= 1
-      i += close.length
-    } else {
-      if (depth === 0) kept += text[i]
-      i += 1
+  let from = 0
+  for (let match = edge.exec(text); match; match = edge.exec(text)) {
+    const isOpening = match[0] === open
+    if (isOpening ? depth === 0 : depth === 1) {
+      (isOpening ? outside : inside).push(text.slice(from, match.index))
+      from = edge.lastIndex
     }
+    if (isOpening) depth += 1
+    else if (depth > 0) depth -= 1
   }
-  return kept
+  // A block that is never closed is a typo, so what follows it is kept.
+  return { outside: [...outside, text.slice(from)].join(''), inside }
 }
 
-/** Removes images, whose captions can contain links of their own. */
-function stripFiles(text) {
+/** Separates pictures, whose captions can contain links of their own. */
+function separatePictures(text) {
   const opener = /\[\[(?:File|Image):/gi
-  const kept = []
+  const outside = []
+  const inside = []
   let from = 0
   for (let match = opener.exec(text); match; match = opener.exec(text)) {
-    kept.push(text.slice(from, match.index))
-    from = endOfLink(text, match.index)
+    outside.push(text.slice(from, match.index))
+    from = endOfPicture(text, match.index)
+    inside.push(text.slice(match.index + 2, from).replace(/\]\]$/, ''))
     opener.lastIndex = from
+  }
+  return { outside: [...outside, text.slice(from)].join(''), inside }
+}
+
+/** A picture that is never closed, because of a typo, ends with its line and not with the article. */
+function endOfPicture(text, start) {
+  const edge = /\[\[|\]\]|\n(?=\n|==)/g
+  edge.lastIndex = start
+  let depth = 0
+  for (let match = edge.exec(text); match && match[0] !== '\n'; match = edge.exec(text)) {
+    depth += match[0] === '[[' ? 1 : -1
+    if (depth === 0) return edge.lastIndex
+  }
+  const lineEnd = text.indexOf('\n', start)
+  return lineEnd === -1 ? text.length : lineEnd
+}
+
+/** Splits off what closes an article, such as "References". A "Sources" section higher up, like Hamlet's, is not the end. */
+function splitClosing(text) {
+  const headings = [...text.matchAll(/^==([^=\n].*?)==[ \t]*$/gm)]
+  let end = text.length
+  let seeAlso = ''
+  for (const heading of headings.reverse()) {
+    const name = heading[1].trim()
+    if (!CLOSING_SECTION.test(name)) break
+    if (/^see also$/i.test(name)) seeAlso = text.slice(heading.index + heading[0].length, end)
+    end = heading.index
+  }
+  return { body: text.slice(0, end), seeAlso }
+}
+
+/** What a template shows, unless that is a setting like "link=no". */
+const wordsOnly = (_, shown) => (/^\s*\w+\s*=/.test(shown) ? '' : shown)
+
+/** Keeps the words of the few templates that usually sit inside sentences. */
+const unwrapTemplates = (text) => text
+  .replace(/\{\{(?:nbsp|nbs|space)\}\}/gi, ' ')
+  .replace(/\{\{'(s?)\}\}/gi, "'$1")
+  .replace(/\{\{(?:[ns]?dash|(?:spaced )?(?:en|em|n) ?dash|snd|spnd)\}\}/gi, ' – ')
+  .replace(/\{\{(?:langx?|transl|transliteration)\|[^{}|]*\|([^{}|]*)(?:\|[^{}]*)?\}\}/gi, wordsOnly)
+  .replace(/\{\{(?:nihongo|nowrap|nobr|ill|circa|lang-[\w-]+)\|([^{}|]*)(?:\|[^{}]*)?\}\}/gi, wordsOnly)
+  .replace(/\{\{(?:convert|cvt)\|([^{}|]*)\|(to|and|or|by|x|-|–)\|([^{}|]*)\|([^{}|]*)(?:\|[^{}]*)?\}\}/gi, '$1 $2 $3 $4')
+  .replace(/\{\{(?:convert|cvt)\|([^{}|]*)\|([^{}|]*)(?:\|[^{}]*)?\}\}/gi, '$1 $2')
+
+/** Removes footnotes, formulas and the like with all they hold. One that is never closed only loses its tag. */
+function withoutElements(text) {
+  const opening = new RegExp(`<(${REMOVED_ELEMENTS})\\b[^<>]*>`, 'gi')
+  const neverClosed = new Set()
+  const kept = []
+  let from = 0
+  for (let match = opening.exec(text); match; match = opening.exec(text)) {
+    const name = match[1].toLowerCase()
+    const closing = new RegExp(`</${name}\\s*>`, 'gi')
+    closing.lastIndex = opening.lastIndex
+    const isAlone = match[0].endsWith('/>') || neverClosed.has(name)
+    const hasEnd = !isAlone && closing.test(text)
+    if (!isAlone && !hasEnd) neverClosed.add(name)
+    kept.push(text.slice(from, match.index))
+    from = hasEnd ? closing.lastIndex : opening.lastIndex
+    opening.lastIndex = from
   }
   return [...kept, text.slice(from)].join('')
 }
 
-function endOfLink(text, start) {
-  const bracket = /\[\[|\]\]/g
-  bracket.lastIndex = start
-  let depth = 0
-  for (let match = bracket.exec(text); match; match = bracket.exec(text)) {
-    depth += match[0] === '[[' ? 1 : -1
-    if (depth === 0) return bracket.lastIndex
+const hideLinkBars = (text) => text.replace(/\[\[(?!File:|Image:)([^[\]|]+)\|/gi, `[[$1${LINK_BAR}`)
+const showLinkBars = (text) => text.replaceAll(LINK_BAR, '|')
+
+const withoutFormatting = (markup) => markup
+  .replace(/<br\s*\/?>/gi, ' ')
+  // Only real tags: "<5 km" is a sentence, not the start of one.
+  .replace(/<\/?[a-z][^<>]*>/gi, '')
+  .replace(/'{2,}/g, '')
+  .replace(/&nbsp;/g, ' ')
+  .replace(/&[mn]dash;/g, '–')
+  .replace(/&amp;/g, '&')
+
+/** Takes an article apart into its sentences and the blocks beside them. */
+function dissect(wikitext) {
+  const visible = withoutElements(wikitext.replace(/<!--[\s\S]*?(?:-->|$)/g, ''))
+  const { body, seeAlso } = splitClosing(unwrapTemplates(hideLinkBars(visible)))
+  const templates = separateBlocks(body, '{{', '}}')
+  const tables = separateBlocks(templates.outside, '{|', '|}')
+  const pictures = separatePictures(tables.outside)
+  return {
+    prose: showLinkBars(withoutFormatting(pictures.outside)),
+    factBoxes: templates.inside.filter((block) => FACT_TEMPLATE.test(block)).map(withoutFormatting),
+    otherBlocks: [...tables.inside, ...pictures.inside].map(withoutFormatting),
+    seeAlso: `\n${withoutFormatting(seeAlso)}`,
   }
-  return text.length
 }
 
-/** Keeps the words of the few templates that usually sit inside sentences. */
-const unwrapTemplates = (text) => text
-  .replace(/\{\{(?:lang|transl|transliteration)\|[^{}|]*\|([^{}|]*)[^{}]*\}\}/gi, '$1')
-  .replace(/\{\{(?:nihongo|nowrap|nobr)\|([^{}|]*)[^{}]*\}\}/gi, '$1')
-  .replace(/\{\{(?:convert|cvt)\|([^{}|]*)\|([^{}|]*)[^{}]*\}\}/gi, '$1 $2')
+/** Reads "spouse1 = X" as "Spouse: X", and leaves out labels like "caption". */
+function withLabel(label, note) {
+  if (!label || UNHELPFUL_LABEL.test(label)) return note
+  const words = label.replace(/[_\d]+/g, ' ').trim()
+  return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}: ${note}` : note
+}
 
-function toPlainMarkup(wikitext) {
-  const end = wikitext.search(END_SECTIONS)
-  const body = (end === -1 ? wikitext : wikitext.slice(0, end))
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
-    .replace(/<ref[^>]*\/>/gi, '')
-    .replace(/<(ref|gallery|math|timeline|syntaxhighlight)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-  const withoutTemplates = stripBlocks(unwrapTemplates(body), '{{', '}}')
-  return stripFiles(stripBlocks(withoutTemplates, '{|', '|}'))
-    .replace(/<[^>]+>/g, '')
-    .replace(/'{2,}/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&[mn]dash;/g, '–')
-    .replace(/&amp;/g, '&')
+/** Splits a fact box, table, caption or list into readable pieces. What comes first is only its type or file name. */
+function notesIn(block, { hasLabels }) {
+  const pieces = block.split(/\{\{[^{}|\n]*|\}\}|\|\||!!|\||\n\s*!?/).slice(1).map((piece) => piece.replace(/^[\s*#:;-]+/, ''))
+  let label = ''
+  return pieces.flatMap((piece) => {
+    const [, key, value = piece] = LABELLED.exec(piece) ?? []
+    if (key && LAYOUT_SETTING.test(key)) return []
+    label = key ?? label
+    const note = showLinkBars(value).trim()
+    const isReadable = /\p{L}/u.test(note) && !PICTURE_OPTION.test(note) && !FILE_NAME.test(note)
+    return isReadable ? [hasLabels ? withLabel(label, note) : note] : []
+  })
 }
 
 const isInsideLink = (text) => text.lastIndexOf('[[') > text.lastIndexOf(']]')
@@ -93,10 +188,11 @@ function splitSentences(line) {
 
 const tidy = (text) => text
   .replace(LINK, (_, target, label, ending) => (label || target) + ending)
-  .replace(/\[https?:\S+\s*([^\]]*)\]/g, '$1')
-  .replace(/\((?:[^()]*(?:[,;]\s*[,;]|\bor\s*[,;])[^()]*|[\s,;]*)\)/g, '')
-  .replace(/\s+([,.;:])/g, '$1')
+  .replace(/\[https?:[^\s\][]*(?:\s+([^\][]*))?\]/g, '$1')
+  .replace(/\([^()]{0,300}\)/g, (aside) => (EMPTIED_ASIDE.test(aside) ? '' : aside))
   .replace(/\s+/g, ' ')
+  .replace(/ ([,.;:])/g, '$1')
+  .replace(/(?<!\.)\.\.(?!\.)/g, '.')
 
 function shortenStart(text) {
   if (text.length <= MAX_CONTEXT) return text
@@ -114,54 +210,58 @@ function linksInSentence({ sentence, isIntro, isListItem }, wordCounts) {
     .filter(([, target]) => !OTHER_NAMESPACE.test(target.trim()) && normalizeTitle(target))
     .map((match) => {
       const target = normalizeTitle(match[1])
+      const end = match.index + match[0].length
       const context = { isIntro, isListItem, linksInSentence: matches.length, sentenceLength: sentence.length }
       return {
         target,
-        before: shortenStart(tidy(sentence.slice(0, match.index)).trimStart()),
+        before: shortenStart(tidy(sentence.slice(Math.max(0, match.index - MARKUP_AROUND), match.index)).trimStart()),
         label: (match[2] || match[1]).trim() + match[3],
-        after: shortenEnd(tidy(sentence.slice(match.index + match[0].length)).trimEnd()),
+        after: shortenEnd(tidy(sentence.slice(end, end + MARKUP_AROUND)).trimEnd()),
         cost: linkCost(target, context, wordCounts),
       }
     })
 }
 
-export function extractLinks(wikitext) {
-  const text = toPlainMarkup(wikitext)
-  const wordCounts = countWords(text)
-  const lines = text.split('\n')
+/** Every sentence of the text, with its links still marked up. */
+function sentencesIn(prose) {
+  const lines = prose.split('\n')
   const firstHeading = lines.findIndex((line) => line.startsWith('=='))
   const introEnd = firstHeading === -1 ? lines.length : firstHeading
   return lines.flatMap((raw, i) => {
     const line = raw.replace(/^[*#:;]+\s*/, '').trim()
-    if (!line || line.startsWith('=')) return []
+    // Lines that start with a bar are what a broken table left behind.
+    if (!line || /^[=|!]/.test(line)) return []
     const place = { isIntro: i < introEnd, isListItem: /^[*#]/.test(raw) }
-    return splitSentences(line).flatMap((sentence) => linksInSentence({ sentence, ...place }, wordCounts))
+    return splitSentences(line).map((sentence) => ({ sentence, ...place }))
   })
 }
 
-const escapePattern = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const MIN_MENTION_LENGTH = 3
-
-/**
- * Finds a sentence that names something without linking to it. Titles such as
- * "Her (film)" are skipped, since the bare word usually means something else.
- */
-export function findMention(wikitext, title) {
-  if (title.length < MIN_MENTION_LENGTH || title.endsWith(')')) return null
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapePattern(title)}(?![\\p{L}\\p{N}])`, 'u')
-  if (!pattern.test(wikitext)) return null
-  for (const line of toPlainMarkup(wikitext).split('\n')) {
-    if (line.startsWith('=') || !pattern.test(line)) continue
-    for (const sentence of splitSentences(line.replace(/^[*#:;]+\s*/, '')).map(tidy)) {
-      const match = pattern.exec(sentence)
-      if (match) {
-        return {
-          before: shortenStart(sentence.slice(0, match.index)),
-          label: match[0],
-          after: shortenEnd(sentence.slice(match.index + match[0].length)),
-        }
-      }
-    }
-  }
-  return null
+export function extractLinks(wikitext) {
+  const { prose } = dissect(wikitext)
+  const wordCounts = countWords(prose)
+  return sentencesIn(prose).flatMap((found) => linksInSentence(found, wordCounts))
 }
+
+/** The first thing each line links to, which on a page of meanings is what the line is about. */
+export const firstLinks = (wikitext) => [...new Set(dissect(wikitext).prose.split('\n')
+  .flatMap((line) => extractLinks(line).slice(0, 1).map(({ target }) => target)))]
+
+/** What a reader sees: the sentences, and the notes beside them with their links. */
+export function readArticle(wikitext) {
+  const { prose, factBoxes, otherBlocks, seeAlso } = dissect(wikitext)
+  const notes = [
+    ...factBoxes.flatMap((block) => notesIn(block, { hasLabels: true })),
+    ...otherBlocks.flatMap((block) => notesIn(block, { hasLabels: false })),
+    ...notesIn(seeAlso, { hasLabels: false }).map((note) => `See also: ${note}`),
+  ]
+  return {
+    sentences: sentencesIn(prose).map(({ sentence }) => tidy(sentence).trim()),
+    notes: notes.map((note) => tidy(note).trim()),
+    noteLinks: notes.flatMap((sentence) => linksInSentence({ sentence }, new Map())),
+  }
+}
+
+/** Cuts a passage in three around a match, keeping only what is near it. */
+export const quote = (passage, { 0: label, index }) => ({
+  before: shortenStart(passage.slice(0, index)), label, after: shortenEnd(passage.slice(index + label.length)),
+})

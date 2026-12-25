@@ -69,6 +69,8 @@ export const BROAD_TOPICS = [
   'The New York Times', 'The Washington Post', 'The Guardian', 'The Wall Street Journal', 'Time (magazine)', 'Forbes', 'USA Today',
   'Los Angeles Times', 'BBC', 'BBC News', 'CNN', 'NPR', 'NBC', 'CBS', 'NBC News', 'CBS News', 'ABC News', 'Associated Press', 'Reuters',
   'Wikipedia', 'YouTube', 'Twitter', 'Facebook', 'Instagram',
+  'Time', 'Year', 'Month', 'Week', 'Day', 'Century', 'Decade', 'World', 'Name', 'City', 'Number', 'Home', 'Image', 'Life', 'Art', 'Hand',
+  'People', 'Person', 'System', 'State (polity)',
 ]
 
 /** Nobody wants these as a stop in a game with kittens. */

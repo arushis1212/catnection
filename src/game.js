@@ -4,26 +4,39 @@ export const MAX_LIVES = 3
 export const MAX_STOPS = 5
 const DIRECT_SCORE = 10
 
-export const createGame = (from, to) => ({ from, to, stops: [], lives: MAX_LIVES, status: 'playing', arrival: null })
+export const createGame = (from, to) => ({ from, to, stops: [], lives: MAX_LIVES, status: 'playing', arrival: null, isPeaceful: false })
+
+/** Tells one line from another by its stops. Wikipedia titles never contain a "|". */
+export const lineOf = (game) => game.stops.map((s) => s.title).join('|')
+
+/**
+ * The same line in peace mode: misses are free, photos never run out, and every kitten
+ * is awake. `startedAs` remembers which line it was carried over from.
+ */
+export const inPeace = (game) => ({ ...game, isPeaceful: true, lives: MAX_LIVES, status: 'playing', startedAs: lineOf(game) })
 
 /** Adds an accepted stop. `arrival` is the sentence tying it to the destination, if any. */
 export function addStop(game, stop, arrival = null) {
   const stops = [...game.stops, stop]
-  const status = arrival ? 'won' : stops.length >= MAX_STOPS ? 'lost' : 'playing'
+  const isFull = !game.isPeaceful && stops.length >= MAX_STOPS
+  const status = arrival ? 'won' : isFull ? 'lost' : 'playing'
   return { ...game, stops, arrival, status }
 }
 
 export const arrive = (game, arrival) => ({ ...game, arrival, status: 'won' })
 
 export function addMiss(game) {
+  if (game.isPeaceful) return game
   const lives = game.lives - 1
   return { ...game, lives, status: lives > 0 ? 'playing' : 'lost' }
 }
 
-export const canTakeBack = (game) => game.status === 'playing' && game.stops.length > 0 && game.lives > 1
+export const canTakeBack = (game) => game.status === 'playing' && game.stops.length > 0 && (game.isPeaceful || game.lives > 1)
 
-export const takeBack = (game) =>
-  canTakeBack(game) ? { ...game, stops: game.stops.slice(0, -1), lives: game.lives - 1 } : game
+export function takeBack(game) {
+  if (!canTakeBack(game)) return game
+  return { ...game, stops: game.stops.slice(0, -1), lives: game.isPeaceful ? game.lives : game.lives - 1 }
+}
 
 export function scoreOf({ status, stops }) {
   if (status !== 'won') return 0
@@ -38,7 +51,8 @@ export function shareText(game, label, url) {
   const result = game.status === 'won'
     ? `${scoreOf(game)} points in ${degreesText(game.stops.length + 1)}`
     : 'Bored all my kittens to sleep'
-  return [`Catnection ${label}`.trim(), `${game.from.title} → ${game.to.title}`, `${squares} ${'🐱'.repeat(game.lives)}`.trim(), result, url].join('\n')
+  const kittens = game.isPeaceful ? '' : '🐱'.repeat(game.lives)
+  return [`Catnection ${label}`.trim(), `${game.from.title} → ${game.to.title}`, `${squares} ${kittens}`.trim(), result, url].join('\n')
 }
 
 /** Checks a game read back from storage, which may be old or edited. */

@@ -1,4 +1,4 @@
-import { createClock } from './clock.js'
+import { NO_CLOCK, createClock } from './clock.js'
 import { el } from './dom.js'
 import { MAX_LIVES, MAX_STOPS, addMiss, addStop, arrive, canTakeBack, degreesText, scoreOf, shareText, takeBack } from './game.js'
 import { drawLine, drawLives } from './line-view.js'
@@ -17,33 +17,47 @@ const REFUSALS = {
   sad: 'Let’s keep this one cheerful. Try something else.',
 }
 
-const photosLeft = (label, left) => `${label}. ${left} ${left === 1 ? 'photo' : 'photos'} left.`
+const photos = (n) => `${n} ${n === 1 ? 'photo' : 'photos'}`
+
+/** What is left in a timed game, or how far a peaceful one has come. */
+function progress(label, { isPeaceful, stops }) {
+  if (!isPeaceful) return `${label}. ${photos(MAX_STOPS - stops.length)} left.`
+  return stops.length ? `${label}. ${photos(stops.length)} and counting.` : `${label}. No timer, no rush.`
+}
+
+function costOfMiss({ isPeaceful, lives }) {
+  if (isPeaceful) return 'No harm done. Try something else.'
+  return lives > 1 ? 'A kitten nodded off.' : 'That was your last kitten.'
+}
 
 /** Shows a new game before its photos arrive, so nothing moves when they do. */
-export function layTable(label) {
+export function layTable(label, isPeaceful = false) {
   drawLives(ui.lives, MAX_LIVES, MAX_LIVES)
   showMood('awake')
-  ui.tag.textContent = photosLeft(label, MAX_STOPS)
+  ui.tag.textContent = progress(label, { isPeaceful, stops: [] })
   ui.start.disabled = true
-  ui.ready.hidden = false
+  ui.peace.disabled = true
+  ui.ready.hidden = isPeaceful
+  if (isPeaceful) say('Hanging up your photos…')
 }
 
 /**
  * Runs one game. `options` has the label shown above the line, the link to
  * share, an onChange hook that saves the game and says whether it counts (it does not
  * if the day ended in another tab), an onStep hook that hears "started", "won", "lost"
- * and "shared", and what to offer when it is over.
+ * and "shared", an onPeace hook that carries the line on in peace mode, and what to
+ * offer when it is over. A peaceful game has no clock, so it needs no Start either.
  */
-export function playGame(wiki, firstGame, { label, url, isResumed = false, onChange, onStep, endNote, onAnswer, onNext }) {
+export function playGame(wiki, firstGame, { label, url, isResumed = false, onChange, onStep, onPeace, endNote, onAnswer, onNext }) {
   let game = firstGame
   let isBusy = false
-  let hasStarted = false
+  let hasStarted = firstGame.isPeaceful
   let hasBegun = isResumed
   let typing = 0
   const judge = createReferee(wiki)
   const listeners = new AbortController()
   const { signal } = listeners
-  const clock = createClock({
+  const clock = firstGame.isPeaceful ? NO_CLOCK : createClock({
     seconds: SECONDS_PER_STOP,
     onTick: (share, seconds) => {
       document.documentElement.style.setProperty('--left', share)
@@ -72,14 +86,16 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
     drawLives(ui.lives, game.lives, MAX_LIVES)
     showMood(isOver ? (game.status === 'won' ? 'happy' : 'asleep') : 'awake')
     hang(newest)
-    ui.tag.textContent = isOver ? label : photosLeft(label, MAX_STOPS - game.stops.length)
+    ui.tag.textContent = isOver ? label : progress(label, game)
     ui.ask.textContent = `What’s connected to ${here()}?`
     ui.ready.hidden = isOver || hasStarted
     ui.guess.hidden = isOver || !hasStarted
-    ui.clock.hidden = isOver || !hasStarted
-    ui.tools.hidden = isOver || !hasStarted || !game.stops.length
+    ui.clock.hidden = isOver || !hasStarted || game.isPeaceful
+    ui.tools.hidden = isOver || !hasStarted || !(game.stops.length || game.isPeaceful)
+    ui.undo.hidden = !game.stops.length
     ui.undo.disabled = !canTakeBack(game)
-    drawSteps(ui.steps, titles(), [...game.stops.map((s) => s.leg), ...(game.arrival ? [game.arrival] : [])])
+    const legs = [...game.stops.map((s) => s.leg), ...(game.arrival ? [game.arrival] : [])]
+    drawSteps(ui.steps, titles(), legs, { isNewestFirst: game.isPeaceful && !isOver })
     if (isOver) showEnding()
   }
 
@@ -87,9 +103,11 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
     const hasWon = game.status === 'won'
     const headline = hasWon
       ? [el('div', { class: 'score' }, String(scoreOf(game))), el('h2', {}, `points in ${degreesText(game.stops.length + 1)}`)]
-      : [el('h2', {}, game.lives ? 'You ran out of photos' : 'All your kittens fell asleep')]
+      : [el('h2', {}, game.lives ? 'You ran out of photos' : 'All your kittens fell asleep'),
+        el('p', {}, 'You can still get there in peace: no timer, no photo limit and no way to lose.')]
+    const rescue = hasWon ? [] : [button('Keep going', () => onPeace(game), true)]
     ui.done.replaceChildren(...headline, el('p', {}, endNote(game)), el('div', { class: 'row small' },
-      button('Share', share, true), button('Show other routes', onAnswer), button('Play a random one', onNext)))
+      ...rescue, button('Share', share, hasWon), button('Show other routes', onAnswer), button('Play a random one', onNext)))
     ui.done.hidden = false
   }
 
@@ -133,7 +151,7 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
 
   /** Waits for Start again, so walking away costs one kitten and not all three. */
   function runOut() {
-    say(`Time’s up! ${game.lives > 1 ? 'A kitten nodded off.' : 'That was your last kitten.'}`, true)
+    say(`Time’s up! ${costOfMiss(game)}`, true)
     hasStarted = false
     update(addMiss(game))
     focusNext()
@@ -165,7 +183,7 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
       return say(`Did you mean ${call.title}? Press Peg it again if so.`)
     }
     if (call.kind === 'miss') {
-      say(`Wikipedia doesn’t connect ${call.title} and ${call.here}. ${game.lives > 1 ? 'A kitten nodded off.' : 'That was your last kitten.'}`, true)
+      say(`Wikipedia doesn’t connect ${call.title} and ${call.here}. ${costOfMiss(game)}`, !game.isPeaceful)
       return update(addMiss(game))
     }
     if (call.kind === 'arrival') {
@@ -228,14 +246,21 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
     if (isBusy) return
     say('Down it comes.')
     update(takeBack(game))
+    // The button just left with the last photo, so the keyboard needs somewhere to be.
+    if (!game.stops.length) focusNext()
   }
 
   clearBoard()
   ui.stop.value = ''
   ui.peg.disabled = false
   ui.start.disabled = false
+  ui.peace.disabled = false
+  ui.peek.hidden = !game.isPeaceful
+  ui.undo.textContent = `Take the last one down${game.isPeaceful ? '' : ' (costs a kitten)'}`
   ui.title.textContent = `Get from ${game.from.title} to ${game.to.title}`
   ui.start.addEventListener('click', begin, { signal })
+  ui.peace.addEventListener('click', () => onPeace(game), { signal })
+  ui.peek.addEventListener('click', onAnswer, { signal })
   ui.guess.addEventListener('submit', guess, { signal })
   ui.stop.addEventListener('input', offerIdeas, { signal })
   ui.undo.addEventListener('click', undo, { signal })

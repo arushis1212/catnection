@@ -45,6 +45,8 @@ h1 { padding: 22px 20px 0; text-align: center; font-size: clamp(33px, 4.8vw, 58p
 
 /* The clothesline. Its smallest height is that of three photos, matching line-view.js. */
 .line { min-height: calc(60px + min(34px, 3.5vw) + 1.1177 * clamp(118px, (100vw - 28px) / 3 - 12px, 190px)); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; margin-top: 8px; }
+.line.long { cursor: grab; user-select: none; -webkit-user-select: none; }
+.line.long:active { cursor: grabbing; }
 .yard { position: relative; }
 .yard > svg { position: absolute; inset: 0; }
 .rope { fill: none; stroke: #ecd3a0; stroke-width: 6; }
@@ -87,7 +89,9 @@ img.shot { padding: 0; }
 #clock.hurry #seconds { color: #a92f3d; animation: search .3s infinite alternate; }
 
 #ready { text-align: center; }
-#ready .go { margin-top: 14px; min-width: 170px; }
+#ready p { text-wrap: balance; }
+#ready .row { justify-content: center; margin: 16px 0 18px; }
+#ready .go { min-width: 170px; }
 #guess label { display: block; margin-bottom: 8px; font-size: 21px; line-height: 1.25; }
 .row { display: flex; flex-wrap: wrap; gap: 12px; }
 input { width: 100%; min-height: 56px; padding: 6px 18px; border: 2.5px solid var(--wood); border-radius: 16px 20px 15px 19px; background: #fff; font-size: 20px; }
@@ -97,6 +101,9 @@ input:focus { outline: 4px solid var(--butter); outline-offset: 0; }
 .go { min-height: 56px; padding: 8px 28px 3px; border: 2.5px solid #7c2f38; border-radius: 17px 21px 16px 22px; background: var(--rose); color: #fff; font-size: 23px; box-shadow: 0 4px 0 #7c2f38; }
 .go:hover { background: #c65c66; }
 .go:active { transform: translateY(3px); box-shadow: 0 1px 0 #7c2f38; }
+.calm { border-color: #66763a; background: var(--sage); color: var(--ink); box-shadow: 0 4px 0 #66763a; }
+.calm:hover { background: #ebf2cf; }
+.calm:active { box-shadow: 0 1px 0 #66763a; }
 .go:disabled { background: #a88f80; border-color: #7a6557; box-shadow: 0 4px 0 #7a6557; cursor: progress; }
 .small { margin-top: 14px; align-items: center; }
 .small button:not(.go) { min-height: 44px; padding: 6px 4px; border: 0; background: none; text-decoration: underline; text-underline-offset: 4px; }
@@ -105,6 +112,7 @@ input:focus { outline: 4px solid var(--butter); outline-offset: 0; }
 #say:empty { margin: 0; }
 #say.bad { color: #a02738; }
 #done { text-align: center; }
+#done > h2:first-child { margin-top: 18px; }
 #done:focus { outline: none; }
 .score { padding-top: .12em; font-size: clamp(90px, 16vw, 128px); line-height: .9; color: var(--rose); }
 #done .row { justify-content: center; }
@@ -138,6 +146,7 @@ footer { max-width: 740px; margin: 28px auto 0; padding: 8px 16px; border-radius
   #lives { gap: 0; }
   #lives img { width: 55px; }
   #lives .asleep { width: 66px; }
+  #ready .go { flex: 1 1 auto; min-width: 0; padding-inline: 14px; }
   #guess .go { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

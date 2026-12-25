@@ -1,11 +1,17 @@
-import { isGame } from './game.js'
+import { inPeace, isGame, lineOf } from './game.js'
 
 const GAME_KEY = 'catnection:daily'
 const STATS_KEY = 'catnection:stats'
+const PEACE_KEY = 'catnection:peace'
+const MAX_PEACEFUL = 10
 const NO_STATS = { streak: 0, lastWin: 0, best: 0 }
 
-/** Private windows can block storage; the game still works, it just forgets. */
+// What the browser would not store, because it is full or blocked.
+const unsaved = new Map()
+
+/** Private windows can block storage; the game still works, it just forgets when the page closes. */
 function read(key) {
+  if (unsaved.has(key)) return unsaved.get(key)
   try {
     return JSON.parse(localStorage.getItem(key))
   } catch (error) {
@@ -17,8 +23,10 @@ function read(key) {
 function write(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value))
+    unsaved.delete(key)
   } catch (error) {
     console.warn('Could not save progress', error)
+    unsaved.set(key, value)
   }
 }
 
@@ -54,4 +62,33 @@ export function recordWin(day, score) {
   const updated = { streak: nextStreak(stats, day), lastWin: day, best: Math.max(stats.best, score) }
   write(STATS_KEY, updated)
   return updated
+}
+
+function loadPeacefulLines() {
+  const saved = read(PEACE_KEY)
+  return Array.isArray(saved) ? saved.filter((game) => isGame(game) && game.isPeaceful && game.status === 'playing') : []
+}
+
+const isBetween = (from, to) => (game) => game.from.title === from && game.to.title === to
+
+/** The unfinished peaceful line between two things, if there is one. */
+export const loadPeaceful = (from, to) => loadPeacefulLines().find(isBetween(from, to)) ?? null
+
+/** Keeps the latest few unfinished lines, so a reload or the Back button never loses one. Empty ones make way. */
+export function savePeaceful(game) {
+  const isSamePair = isBetween(game.from.title, game.to.title)
+  const others = loadPeacefulLines().filter((line) => line.stops.length > 0 && !isSamePair(line))
+  write(PEACE_KEY, [...(game.status === 'playing' ? [game] : []), ...others].slice(0, MAX_PEACEFUL))
+}
+
+/**
+ * Carries the line on screen on in peace mode. If this very line was carried over before, it is
+ * picked up where it was left. So is any line for the pair when there is nothing on screen yet.
+ */
+export function keepGoing(game) {
+  const waiting = loadPeaceful(game.from.title, game.to.title)
+  if (waiting && (!game.stops.length || waiting.startedAs === lineOf(game))) return waiting
+  const next = inPeace(game)
+  savePeaceful(next)
+  return next
 }

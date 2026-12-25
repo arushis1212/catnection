@@ -1,4 +1,4 @@
-import { extractLinks, normalizeTitle } from './wikitext.js'
+import { extractLinks, firstLinks, normalizeTitle } from './wikitext.js'
 
 const API = 'https://en.wikipedia.org/w/api.php'
 const CLIENT_NAME = 'wikipedia-link-game/1.0'
@@ -46,10 +46,12 @@ function averageViews(byDay) {
 
 const simplify = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 
-const isRealPage = (page) => !page.missing && !page.invalid && page.pageprops?.disambiguation === undefined
+const isAmbiguous = (page) => page.pageprops?.disambiguation !== undefined
+const isRealPage = (page) => !page.missing && !page.invalid && !isAmbiguous(page)
+const contentOf = (page) => page?.revisions?.[0]?.slots?.main?.content ?? ''
 
 function toPage(raw, redirects, keepText) {
-  const text = raw.revisions?.[0]?.slots?.main?.content ?? ''
+  const text = contentOf(raw)
   const followed = redirects.filter((r) => r.to === raw.title).map((r) => r.from)
   const known = (raw.redirects ?? []).map((r) => r.title)
   return {
@@ -91,12 +93,24 @@ export function createWiki({ fetchFn = (...args) => fetch(...args), signal, wait
     }
   }
 
-  /** Finds the article someone meant. `isExact` is false when it is only the best search result. */
+  /** What an ambiguous word can mean. Wikipedia lists the usual meanings first. */
+  async function meaningsOf(title) {
+    const result = await query({ titles: title, prop: 'revisions', rvprop: 'content', rvslots: 'main' })
+    return firstLinks(contentOf(result.pages?.[0])).filter((meaning) => !/^Lists? of |\(disambiguation\)$/.test(meaning))
+  }
+
+  /**
+   * Finds the article someone meant. `isExact` is false when it is only the best guess,
+   * and `meanings` lists what an ambiguous word such as "toast" can stand for.
+   */
   async function lookup(text) {
     const title = text.replace(/[|#<>[\]{}]/g, ' ').trim()
     const direct = await query({ titles: title, redirects: 1, prop: 'pageprops', ppprop: 'disambiguation' })
     const exact = direct.pages?.find(isRealPage)
     if (exact) return { title: exact.title, isExact: true }
+    const ambiguous = direct.pages?.find(isAmbiguous)
+    const meanings = ambiguous ? await meaningsOf(ambiguous.title) : []
+    if (meanings.length) return { title: meanings[0], isExact: false, meanings }
     const found = await query({
       generator: 'search', gsrsearch: title, gsrlimit: 5, gsrnamespace: 0, prop: 'pageprops', ppprop: 'disambiguation',
     })

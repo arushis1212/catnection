@@ -36,13 +36,24 @@ test('resolve follows redirects', async () => {
   assert.equal(await wiki.resolve('JFK'), 'John F. Kennedy')
 })
 
-test('resolve falls back to search when missing, skipping disambiguation pages', async () => {
+test('resolve falls back to search when a page of meanings lists none', async () => {
   const replies = [
     { query: { pages: [{ title: 'Mercury', pageprops: { disambiguation: '' } }] } },
+    { query: { pages: [{ title: 'Mercury' }] } },
     { query: { pages: [{ title: 'Mercury', index: 1, pageprops: { disambiguation: '' } }, { title: 'Mercury (planet)', index: 2 }] } },
   ]
   const wiki = createWiki({ fetchFn: async () => ({ ok: true, json: async () => replies.shift() }) })
   assert.equal(await wiki.resolve('Mercury'), 'Mercury (planet)')
+})
+
+test('an ambiguous word lists its meanings, the most common first', async () => {
+  const content = "'''Toast''' may be:\n* [[Toast (food)]], [[bread]] browned by [[heat]]\n* [[Toast (salutation)|A toast]], a drink\n== See also ==\n* [[Roast]]"
+  const replies = [
+    { query: { pages: [{ title: 'Toast', pageprops: { disambiguation: '' } }] } },
+    { query: { pages: [{ title: 'Toast', revisions: [{ slots: { main: { content } } }] }] } },
+  ]
+  const wiki = createWiki({ fetchFn: async () => ({ ok: true, json: async () => replies.shift() }) })
+  assert.deepEqual(await wiki.lookup('toast'), { title: 'Toast (food)', isExact: false, meanings: ['Toast (food)', 'Toast (salutation)'] })
 })
 
 test('resolve explains when nothing matches', async () => {

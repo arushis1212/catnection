@@ -1,11 +1,11 @@
 import { preloadMoods } from './art.js'
 import { dayNumber, pairForDay, randomPair } from './daily.js'
 import { el } from './dom.js'
-import { createGame, scoreOf } from './game.js'
-import { alignPosts, drawLine } from './line-view.js'
+import { createGame, lineOf, scoreOf } from './game.js'
+import { alignPosts, drawLine, letMousePull } from './line-view.js'
 import { layTable, playGame } from './play-view.js'
 import { showRoutes } from './routes-view.js'
-import { currentStreak, loadDaily, loadStats, recordWin, saveDaily } from './store.js'
+import { currentStreak, keepGoing, loadDaily, loadPeaceful, loadStats, recordWin, saveDaily, savePeaceful } from './store.js'
 import { button, clearLives, clearBoard, markTab, say, ui } from './ui.js'
 import { count, startCounting } from './visits.js'
 import { createWiki } from './wiki.js'
@@ -55,10 +55,23 @@ function offerRetry(error, retry) {
   ui.done.hidden = false
 }
 
-function showDealing(from, to, label) {
-  layTable(label)
+function showDealing(from, to, label, isPeaceful) {
+  layTable(label, isPeaceful)
   ui.title.textContent = `Get from ${from} to ${to}`
   drawLine(ui.line, [{ title: from, kind: 'end' }, { title: 'Your next stop', kind: 'empty' }, { title: to, kind: 'end' }])
+}
+
+async function resolvePair(wiki, from, to) {
+  const pair = await Promise.all([wiki.resolve(from), wiki.resolve(to)])
+  if (pair[0] === pair[1]) throw new Error(`Those are the same thing on Wikipedia (${pair[0]}). Zero degrees!`)
+  return pair
+}
+
+/** Carries a line on in peace mode, where it can grow until it connects. */
+function playInPeace(game, tab) {
+  keepGoing(game)
+  go(addressFor(game.from.title, game.to.title, 'peace'), { tab })
+  ui.stop.focus({ preventScroll: true })
 }
 
 function openDaily() {
@@ -83,8 +96,9 @@ function openDaily() {
         const record = streak ? `Streak: ${streak}. Best score: ${stats.best}. ` : ''
         return `${record}New pair at midnight.`
       },
+      onPeace: (line) => playInPeace(line, 'daily'),
       onAnswer: () => go(addressFor(from, to)),
-      onNext: openRandom,
+      onNext: () => openRandom(),
     })
   }
   const saved = loadDaily(day)
@@ -101,29 +115,62 @@ function openGame(from, to, { kind, tab }) {
   const wiki = leave(tab)
   const label = 'Just for fun'
   showDealing(from, to, label)
-  const findPair = async () => {
-    const pair = await Promise.all([wiki.resolve(from), wiki.resolve(to)])
-    if (pair[0] === pair[1]) throw new Error(`Those are the same thing on Wikipedia (${pair[0]}). Zero degrees!`)
-    return pair
-  }
-  return start(wiki, findPair, (game) => {
-    const url = addressFor(game.from.title, game.to.title, 'play')
+  return start(wiki, () => resolvePair(wiki, from, to), (game) => {
+    const pair = [game.from.title, game.to.title]
     view = playGame(wiki, game, {
       label,
-      url,
+      url: addressFor(...pair, 'play'),
       onStep: (step) => count(`/${kind}/${step}`),
       onChange: () => true,
+      onPeace: (line) => playInPeace(line, tab),
       endNote: () => 'Share it to challenge someone with the same pair.',
-      onAnswer: () => go(addressFor(game.from.title, game.to.title)),
-      onNext: openRandom,
+      onAnswer: () => go(addressFor(...pair)),
+      onNext: () => openRandom(),
     })
   }, (error) => offerRetry(error, () => openGame(from, to, { kind, tab })))
 }
 
-function openRandom() {
+/** No clock, no lives and no limit. The line is saved as it grows, so it opens where it was left. */
+function openPeace(from, to, { tab }) {
+  const wiki = leave(tab)
+  const label = 'Peace mode'
+  const play = (game) => {
+    const pair = [game.from.title, game.to.title]
+    let shown = game
+    const playing = playGame(wiki, game, {
+      label,
+      url: addressFor(...pair, 'play'),
+      onStep: (step) => count(`/peace/${step}`),
+      onChange: (next) => {
+        shown = next
+        savePeaceful(next)
+        return true
+      },
+      endNote: () => 'Send it to a friend and see if they can do it in fewer.',
+      onAnswer: () => go(addressFor(...pair)),
+      onNext: () => openRandom('peace'),
+    })
+    // The same line may have moved on in another tab, and this one should not save over it.
+    const catchUp = () => {
+      const latest = loadPeaceful(...pair)
+      if (!latest || shown.status !== 'playing' || lineOf(latest) === lineOf(shown)) return
+      playing.stop()
+      play(latest)
+    }
+    view = { ...playing, catchUp }
+  }
+  const saved = loadPeaceful(from, to)
+  if (saved) return play(saved)
+  showDealing(from, to, label, true)
+  return start(wiki, () => resolvePair(wiki, from, to), (game) => play(keepGoing(game)),
+    (error) => offerRetry(error, () => openPeace(from, to, { tab })))
+}
+
+/** `mode` is "play" for the usual game with a timer, or "peace". */
+function openRandom(mode = 'play') {
   const [from, to] = randomPair(ui.title.dataset.from)
   ui.title.dataset.from = from
-  go(addressFor(from, to, 'play'), { kind: 'random', tab: 'random' })
+  go(addressFor(from, to, mode), { kind: 'random', tab: 'random' })
 }
 
 function openRoutes(from, to) {
@@ -163,6 +210,10 @@ function openAddress() {
     count(`/${kind}`)
     return openGame(from, to, { kind, tab })
   }
+  if (params.has('peace')) {
+    count('/peace')
+    return openPeace(from, to, { tab })
+  }
   count('/answer')
   return openRoutes(from, to)
 }
@@ -174,14 +225,17 @@ function go(url, state = {}) {
 }
 
 ui.daily.addEventListener('click', () => go(HOME))
-ui.random.addEventListener('click', openRandom)
+ui.random.addEventListener('click', () => openRandom())
 ui.custom.addEventListener('click', () => go(`${HOME}?make=1`))
 ui.pair.addEventListener('submit', (event) => {
   event.preventDefault()
   const [from, to] = [ui.from.value.trim(), ui.to.value.trim()]
   if (from && to) go(addressFor(from, to, event.submitter?.value === 'routes' ? '' : 'play'), { kind: 'own-pair' })
 })
+ui.line.addEventListener('scroll', () => alignPosts(ui.line), { passive: true })
+letMousePull(ui.line)
 addEventListener('popstate', openAddress)
+for (const moment of ['storage', 'focus']) addEventListener(moment, () => view?.catchUp?.())
 
 let lastWidth = ui.line.clientWidth
 new ResizeObserver(() => {

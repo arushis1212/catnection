@@ -36,3 +36,6 @@ export function createClock({ seconds, onTick, onEnd, now = () => performance.no
   }
   return { pause, resume, restart }
 }
+
+/** Stands in for the clock in peace mode, where time never runs out. */
+export const NO_CLOCK = { pause() {}, resume() {}, restart() {} }
