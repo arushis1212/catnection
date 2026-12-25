@@ -183,7 +183,7 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
       return say(`Did you mean ${call.title}? Press Peg it again if so.`)
     }
     if (call.kind === 'miss') {
-      say(`Wikipedia doesn’t connect ${call.title} and ${call.here}. ${costOfMiss(game)}`, !game.isPeaceful)
+      say(`I couldn’t find a Wikipedia connection between ${call.here} and ${call.title}. ${costOfMiss(game)}`, !game.isPeaceful)
       return update(addMiss(game))
     }
     if (call.kind === 'arrival') {

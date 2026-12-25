@@ -36,6 +36,27 @@ test('resolve follows redirects', async () => {
   assert.equal(await wiki.resolve('JFK'), 'John F. Kennedy')
 })
 
+test('lowercase multiword guesses find title case without overriding an existing redirect', async () => {
+  const pages = [{ title: 'Blue Moon' }, { title: 'Lunar event' }]
+  const redirects = [{ from: 'Blue moon', to: 'Lunar event' }]
+  const wiki = createWiki({ fetchFn: async (url) => {
+    assert.equal(new URL(url).searchParams.get('titles'), 'Blue moon|Blue Moon')
+    return reply({ query: { pages, redirects } })()
+  } })
+  assert.deepEqual(await wiki.lookup('blue moon'), { title: 'Lunar event', isExact: true })
+  const missing = createWiki({ fetchFn: reply({ query: { pages: [{ title: 'Blue moon', missing: true }, pages[0]] } }) })
+  assert.deepEqual(await missing.lookup('blue moon'), { title: 'Blue Moon', isExact: true })
+})
+
+test('a leading article does not turn an otherwise matching search result into a typo', async () => {
+  const replies = [
+    { query: { pages: [{ title: 'The colosseum', missing: true }] } },
+    { query: { pages: [{ title: 'Colosseum', index: 1 }] } },
+  ]
+  const wiki = createWiki({ fetchFn: async () => ({ ok: true, json: async () => replies.shift() }) })
+  assert.deepEqual(await wiki.lookup('the colosseum'), { title: 'Colosseum', isExact: true })
+})
+
 test('resolve falls back to search when a page of meanings lists none', async () => {
   const replies = [
     { query: { pages: [{ title: 'Mercury', pageprops: { disambiguation: '' } }] } },
@@ -50,10 +71,23 @@ test('an ambiguous word lists its meanings, the most common first', async () => 
   const content = "'''Toast''' may be:\n* [[Toast (food)]], [[bread]] browned by [[heat]]\n* [[Toast (salutation)|A toast]], a drink\n== See also ==\n* [[Roast]]"
   const replies = [
     { query: { pages: [{ title: 'Toast', pageprops: { disambiguation: '' } }] } },
-    { query: { pages: [{ title: 'Toast', revisions: [{ slots: { main: { content } } }] }] } },
+    { query: { pages: [{ title: 'Toast', pageprops: { disambiguation: '' }, revisions: [{ slots: { main: { content } } }] }] } },
   ]
   const wiki = createWiki({ fetchFn: async () => ({ ok: true, json: async () => replies.shift() }) })
   assert.deepEqual(await wiki.lookup('toast'), { title: 'Toast (food)', isExact: false, meanings: ['Toast (food)', 'Toast (salutation)'] })
+})
+
+test('a primary article can have a separate page of meanings', async () => {
+  const wiki = createWiki({ fetchFn: async (url) => {
+    const params = new URL(url).searchParams
+    assert.equal(params.get('titles'), 'Gladiator (disambiguation)')
+    assert.equal(params.get('redirects'), '1')
+    return reply({ query: { pages: [{
+      title: 'Gladiator (disambiguation)', pageprops: { disambiguation: '' },
+      revisions: [{ slots: { main: { content: '* [[Gladiator]]\n* [[Gladiator (2000 film)]]' } } }],
+    }] } })()
+  } })
+  assert.deepEqual(await wiki.otherMeanings('Gladiator'), ['Gladiator', 'Gladiator (2000 film)'])
 })
 
 test('resolve explains when nothing matches', async () => {
@@ -71,6 +105,22 @@ test('fetchPages parses content and keeps redirect names', async () => {
   assert.equal(pages[0].links[0].target, 'Berlin')
 })
 
+test('the referee gets the photo and scoring data together with the article', async () => {
+  const page = {
+    title: 'Harbor', description: 'Sheltered water', thumbnail: { source: 'harbor.jpg' }, pageviews: { a: 200, b: 400 },
+    revisions: [{ slots: { main: { content: 'A place for [[ships]].' } } }],
+  }
+  const wiki = createWiki({ fetchFn: async (url) => {
+    const props = new URL(url).searchParams.get('prop').split('|')
+    for (const prop of ['pageimages', 'pageviews', 'revisions']) assert.ok(props.includes(prop))
+    return reply({ query: { pages: [page] } })()
+  } })
+  const [result] = await wiki.fetchPages(['Harbor'], { keepText: true })
+  assert.deepEqual(result.card, { title: 'Harbor', description: 'Sheltered water', image: 'harbor.jpg', views: 300 })
+  const partial = createWiki({ fetchFn: reply({ query: { pages: [{ title: 'Harbor' }] } }) })
+  await assert.rejects(partial.fetchPages(['Harbor'], { keepText: true }), /incomplete article/)
+})
+
 test('network and API failures become readable errors', async () => {
   await assert.rejects(createWiki({ fetchFn: reply({}, false) }).resolve('x'), /Wikipedia/)
   await assert.rejects(createWiki({ fetchFn: reply({ error: { info: 'bad' } }) }).resolve('x'), /Wikipedia/)
@@ -79,6 +129,19 @@ test('network and API failures become readable errors', async () => {
 
 test('linkingTo lists titles', async () => {
   assert.deepEqual(await createWiki({ fetchFn: reply({ query: { search: [{ title: 'Tea' }] } }) }).linkingTo('Matcha', 5), ['Tea'])
+})
+
+test('sharedSources requests articles linking both titles and skips disambiguation pages', async () => {
+  const wiki = createWiki({ fetchFn: async (url) => {
+    const params = new URL(url).searchParams
+    assert.equal(params.get('gsrsearch'), 'linksto:"Water" linksto:"Salt"')
+    assert.equal(params.get('gsrlimit'), '5')
+    return reply({ query: { pages: [
+      { title: 'Ambiguous', pageprops: { disambiguation: '' } },
+      { title: 'Brine', revisions: [{ slots: { main: { content: '[[Salt]] in [[water]].' } } }] },
+    ] } })()
+  } })
+  assert.deepEqual(await wiki.sharedSources(['Water', 'Salt'], 5), [{ title: 'Brine', text: '[[Salt]] in [[water]].' }])
 })
 
 test('describe maps the original name to the final title', async () => {

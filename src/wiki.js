@@ -5,6 +5,7 @@ const CLIENT_NAME = 'wikipedia-link-game/1.0'
 const BATCH_SIZE = 10
 const CONCURRENCY = 4
 const THUMBNAIL_PX = 330
+const CARD_OPTIONS = { pvipdays: 30, piprop: 'thumbnail', pithumbsize: THUMBNAIL_PX, pilimit: 'max' }
 const SUGGESTIONS = 6
 const MAX_ATTEMPTS = 3
 const DEFAULT_WAIT_S = 1
@@ -44,14 +45,23 @@ function averageViews(byDay) {
   return counts.length ? counts.reduce((a, b) => a + b, 0) / counts.length : undefined
 }
 
-const simplify = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+const simplify = (text) => text.toLowerCase().replace(/^the\s+/, '').replace(/[^\p{L}\p{N}]/gu, '')
+const linksTo = (title) => `linksto:"${title.replace(/["\\]/g, '')}"`
 
 const isAmbiguous = (page) => page.pageprops?.disambiguation !== undefined
 const isRealPage = (page) => !page.missing && !page.invalid && !isAmbiguous(page)
 const contentOf = (page) => page?.revisions?.[0]?.slots?.main?.content ?? ''
+function requiredContent(page) {
+  const text = contentOf(page)
+  if (!text.trim()) throw new Error('Wikipedia returned an incomplete article. Try again.')
+  return text
+}
+const cardOf = (page) => ({
+  title: page.title, description: page.description ?? '', image: page.thumbnail?.source ?? '', views: averageViews(page.pageviews),
+})
 
 function toPage(raw, redirects, keepText) {
-  const text = contentOf(raw)
+  const text = keepText ? requiredContent(raw) : contentOf(raw)
   const followed = redirects.filter((r) => r.to === raw.title).map((r) => r.from)
   const known = (raw.redirects ?? []).map((r) => r.title)
   return {
@@ -59,7 +69,7 @@ function toPage(raw, redirects, keepText) {
     aliases: [...new Set([...followed, ...known].map(normalizeTitle))],
     description: raw.description ?? '',
     links: extractLinks(text),
-    ...(keepText ? { text } : {}),
+    ...(keepText ? { text, card: cardOf(raw) } : {}),
   }
 }
 
@@ -95,8 +105,11 @@ export function createWiki({ fetchFn = (...args) => fetch(...args), signal, wait
 
   /** What an ambiguous word can mean. Wikipedia lists the usual meanings first. */
   async function meaningsOf(title) {
-    const result = await query({ titles: title, prop: 'revisions', rvprop: 'content', rvslots: 'main' })
-    return firstLinks(contentOf(result.pages?.[0])).filter((meaning) => !/^Lists? of |\(disambiguation\)$/.test(meaning))
+    const result = await query({
+      titles: title, redirects: 1, prop: 'pageprops|revisions', ppprop: 'disambiguation', rvprop: 'content', rvslots: 'main',
+    })
+    return firstLinks(contentOf(result.pages?.find(isAmbiguous)))
+      .filter((meaning) => !/^Lists? of |\(disambiguation\)$/.test(meaning))
   }
 
   /**
@@ -104,28 +117,38 @@ export function createWiki({ fetchFn = (...args) => fetch(...args), signal, wait
    * and `meanings` lists what an ambiguous word such as "toast" can stand for.
    */
   async function lookup(text) {
-    const title = text.replace(/[|#<>[\]{}]/g, ' ').trim()
-    const direct = await query({ titles: title, redirects: 1, prop: 'pageprops', ppprop: 'disambiguation' })
-    const exact = direct.pages?.find(isRealPage)
-    if (exact) return { title: exact.title, isExact: true }
-    const ambiguous = direct.pages?.find(isAmbiguous)
-    const meanings = ambiguous ? await meaningsOf(ambiguous.title) : []
+    const title = normalizeTitle(text.replace(/[|#<>[\]{}]/g, ' '))
+    // Wikipedia normalizes only the first letter. Try title case in the same
+    // request, giving the typed spelling priority even when it redirects.
+    const capitalized = title.replace(/ \p{Ll}/gu, (part) => part.toUpperCase())
+    const titles = [...new Set([title, capitalized])]
+    const direct = await query({ titles: titles.join('|'), redirects: 1, prop: 'pageprops', ppprop: 'disambiguation' })
+    const matches = (direct.pages ?? []).filter((page) => !page.invalid && !page.missing)
+    const primary = direct.redirects?.find((redirect) => redirect.from === title)?.to ?? title
+    const match = matches.find((page) => page.title === primary) ?? matches[0]
+    if (match && isRealPage(match)) return { title: match.title, isExact: true }
+    const meanings = match ? await meaningsOf(match.title) : []
     if (meanings.length) return { title: meanings[0], isExact: false, meanings }
     const found = await query({
       generator: 'search', gsrsearch: title, gsrlimit: 5, gsrnamespace: 0, prop: 'pageprops', ppprop: 'disambiguation',
     })
-    const best = [...(found.pages ?? [])].sort((a, b) => a.index - b.index).find(isRealPage)
+    const hits = [...(found.pages ?? [])].filter(isRealPage).sort((a, b) => a.index - b.index)
+    const best = hits.find((hit) => simplify(hit.title) === simplify(title)) ?? hits[0]
     if (!best) throw new Error(`Wikipedia couldn’t find “${text}”. Try another name for it.`)
     return { title: best.title, isExact: simplify(best.title) === simplify(title) }
   }
 
   const resolve = async (text) => (await lookup(text)).title
+  const otherMeanings = (title) => meaningsOf(`${title} (disambiguation)`)
 
   async function fetchBatch(titles, keepText) {
+    const props = 'revisions|redirects|description|pageprops'
     const result = await query({
-      titles: titles.join('|'), redirects: 1, prop: 'revisions|redirects|description', rvprop: 'content', rvslots: 'main', rdlimit: 'max',
+      titles: titles.join('|'), redirects: 1, prop: keepText ? `${props}|pageimages|pageviews` : props,
+      ppprop: 'disambiguation', rvprop: 'content', rvslots: 'main', rdlimit: 'max', ...(keepText ? CARD_OPTIONS : {}),
     })
-    return (result.pages ?? []).filter(isRealPage).map((raw) => toPage(raw, result.redirects ?? [], keepText))
+    const pages = (result.pages ?? []).filter(isRealPage)
+    return pages.map((raw) => toPage(raw, result.redirects ?? [], keepText))
   }
 
   const fetchPages = async (titles, { keepText = false } = {}) =>
@@ -133,19 +156,27 @@ export function createWiki({ fetchFn = (...args) => fetch(...args), signal, wait
 
   async function linkingTo(title, limit) {
     const result = await query({
-      list: 'search', srsearch: `linksto:"${title.replace(/"/g, '')}"`, srlimit: limit, srnamespace: 0, srprop: '',
+      list: 'search', srsearch: linksTo(title), srlimit: limit, srnamespace: 0, srprop: '',
     })
     return (result.search ?? []).map((hit) => hit.title)
+  }
+
+  /** Fetch just the source text for the strongest shared results in one round trip. */
+  async function sharedSources(titles, limit) {
+    const result = await query({
+      generator: 'search', gsrsearch: titles.map(linksTo).join(' '), gsrlimit: limit, gsrnamespace: 0,
+      prop: 'revisions|pageprops', ppprop: 'disambiguation', rvprop: 'content', rvslots: 'main',
+    })
+    return (result.pages ?? []).filter(isRealPage).sort((a, b) => a.index - b.index)
+      .map((page) => ({ title: page.title, text: requiredContent(page) }))
   }
 
   /** Short descriptions, pictures and final names for the stops on the map. */
   async function describe(titles) {
     const result = await query({
-      titles: titles.join('|'), redirects: 1, prop: 'description|pageimages|pageviews', pvipdays: 30, piprop: 'thumbnail', pithumbsize: THUMBNAIL_PX, pilimit: 'max',
+      titles: titles.join('|'), redirects: 1, prop: 'description|pageimages|pageviews', ...CARD_OPTIONS,
     })
-    const byTitle = new Map((result.pages ?? []).map((p) => [
-      p.title, { title: p.title, description: p.description ?? '', image: p.thumbnail?.source ?? '', views: averageViews(p.pageviews) },
-    ]))
+    const byTitle = new Map((result.pages ?? []).map((page) => [page.title, cardOf(page)]))
     const redirected = new Map((result.redirects ?? []).map((r) => [r.from, r.to]))
     return new Map(titles.map((t) => [t, byTitle.get(redirected.get(t) ?? t) ?? { title: t, description: '', image: '' }]))
   }
@@ -156,5 +187,5 @@ export function createWiki({ fetchFn = (...args) => fetch(...args), signal, wait
     return (result.prefixsearch ?? []).map((hit) => hit.title)
   }
 
-  return { lookup, resolve, fetchPages, linkingTo, describe, suggest }
+  return { lookup, resolve, otherMeanings, fetchPages, linkingTo, sharedSources, describe, suggest }
 }

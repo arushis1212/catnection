@@ -61,6 +61,35 @@ function findPassage({ sentences, notes, fullText }, names, usesNeeded) {
   return null
 }
 
-/** The passage of one article that mentions another's subject, if it does so often enough to mean something. */
+// A common word can identify the subject even when it occurs only once. Keep
+// the defining phrase short so a later anecdote doesn't count as a definition.
+function definingMention(article, names) {
+  const present = names.filter((name) => article.fullText.includes(name))
+  if (!present.length) return null
+  const word = new RegExp(patternFor(present), 'u')
+  const subject = escapePattern(article.title.replace(/\s*\([^()]*\)$/, ''))
+  const defines = new RegExp(`^(?:the |an? )?${subject}s? (?:is|was|are|were) `, 'i')
+  for (const [index, sentence] of article.sentences.entries()) {
+    const match = word.exec(sentence)
+    if (!match) continue
+    const before = sentence.slice(0, match.index)
+    const opening = defines.exec(before) ?? (index < 3 && /^(?:He|She|It|They) (?:is|was|are|were) /.exec(before))
+    if (!opening) continue
+    const modifiers = before.slice(opening[0].length)
+      .replace(/^(?:a (?:type|kind|species|form|member) of |(?:best )?known for )/i, '')
+    if (modifiers.length > 65 || /\b(?:no|not|never|in|from|with|by|of|for|at|to|who|which|that|and|but)\b/i.test(modifiers)) continue
+    return quote(sentence, match)
+  }
+  for (const note of article.notes) {
+    const label = /^(?:Colou?r|Species|Genre|Material|Occupation|Type|Industry|Medium|Ingredients?): /i.exec(note)
+    if (!label) continue
+    const match = word.exec(note.slice(label[0].length))
+    if (match) return quote(note, { 0: match[0], index: label[0].length + match.index })
+  }
+  return null
+}
+
+/** Prefer direct definitions over passing uses, especially for everyday words. */
 export const findMention = (article, { names, everydayNames }) =>
-  findPassage(article, names, 1) ?? findPassage(article, everydayNames, MENTIONS_OF_EVERYDAY_WORDS)
+  findPassage(article, names, 1) ?? definingMention(article, everydayNames)
+    ?? findPassage(article, everydayNames, MENTIONS_OF_EVERYDAY_WORDS)

@@ -72,6 +72,8 @@ const page = (title, targets = [], text = '') => ({
 })
 const refereeFor = (pages) => createReferee({
   lookup: async (t) => ({ title: t, isExact: t !== 'Typo' }),
+  otherMeanings: async () => [],
+  sharedSources: async () => [],
   fetchPages: async (ts) => ts.map((t) => pages[t]),
   describe: async (ts) => new Map(ts.map((t) => [t, { title: t, image: '', description: '', views: 100 }])),
 })

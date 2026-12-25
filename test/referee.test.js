@@ -7,15 +7,17 @@ import { extractLinks } from '../src/wikitext.js'
 const article = (title, text, aliases = [], description = '') => ({ title, aliases, description, text, links: extractLinks(text) })
 const END = article('End', 'Nothing to see here.')
 
-/** Judges a guess made at `here`, with real articles and no network. */
-function judge(here, articles, guess, meanings = {}) {
-  const pages = new Map([here, END, ...articles].map((a) => [a.title, a]))
+/** Judges a guess made at `here`, using article fixtures. */
+function judge(here, articles, guess, meanings = {}, { end = END, otherMeanings = {}, sources = [] } = {}) {
+  const pages = new Map([here, end, ...articles, ...sources].map((a) => [a.title, a]))
   const referee = createReferee({
     lookup: async (t) => (meanings[t] ? { title: meanings[t][0], isExact: false, meanings: meanings[t] } : { title: t, isExact: true }),
+    otherMeanings: async (t) => otherMeanings[t] ?? [],
+    sharedSources: async () => sources,
     fetchPages: async (titles) => titles.filter((t) => pages.has(t)).map((t) => pages.get(t)),
     describe: async (titles) => new Map(titles.map((t) => [t, { title: t, image: '', description: '', views: 100 }])),
   })
-  return referee(createGame({ title: here.title }, { title: 'End' }), guess)
+  return referee(createGame({ title: here.title }, { title: end.title }), guess)
 }
 const proofOf = ({ kind, stop }) => (stop ? `${stop.leg.before}[${stop.leg.label}]${stop.leg.after}` : kind)
 
@@ -99,6 +101,57 @@ test('words that turn up everywhere need more than a passing mention', async () 
   assert.equal((await judge(article('Tea', 'Heat the water. Cold water ruins it. Use soft water.'), [water], 'Water')).kind, 'stop')
 })
 
+test('a defining trait or a fact box can substantiate a common word once', async () => {
+  const red = article('Red', 'Red is a color. Rubies are red. A red light signals stop.')
+  const bird = article('Cardinal', 'The cardinal is a bright red songbird.')
+  const box = article('Pennant', '{{Infobox flag|colour=red}}\nA tapered flag.')
+  assert.equal(proofOf(await judge(bird, [red], 'Red')), 'The cardinal is a bright [red] songbird.')
+  assert.equal(proofOf(await judge(red, [box], 'Pennant')), 'Colour: [red]')
+  const aside = article('Cottage', 'The cottage is a house with a red chair.')
+  assert.equal((await judge(aside, [red], 'Red')).kind, 'miss')
+  assert.equal((await judge(article('Ink', 'Ink is never red.'), [red], 'Red')).kind, 'miss')
+  const birdClass = article('Bird', 'Birds have feathers. A bird lays eggs. A bird has wings.')
+  const owl = article('Owl', 'An owl is a type of bird.')
+  assert.equal(proofOf(await judge(owl, [birdClass], 'Bird')), 'An owl is a type of [bird].')
+})
+
+test('a namesake character can supply evidence in either direction, but a different cast member cannot', async () => {
+  const show = article('Orbit (TV series)', 'It follows [[Orbit (character)|Orbit]] and [[Nova (character)|Nova]].')
+  const orbit = article('Orbit (character)', 'Orbit is a pilot who flies a [[glider]].')
+  const nova = article('Nova (character)', 'Nova rides a [[bicycle]].')
+  const glider = article('Glider', 'An aircraft.')
+  const bike = article('Bicycle', 'A two-wheeler.')
+  const call = await judge(glider, [show, orbit], show.title)
+  assert.equal(call.stop.leg.article, orbit.title)
+  assert.equal((await judge(show, [orbit, nova, bike], bike.title)).kind, 'miss')
+})
+
+test('the Shrek film can use evidence about its title character', async () => {
+  const film = article('Shrek', 'The film stars [[Shrek (character)|Shrek]].')
+  const character = article('Shrek (character)', 'Shrek is a fictional ogre character. He is a large, green-skinned ogre.')
+  const green = article('Green', 'Green is a color. Light can be green. Leaves are green.')
+  const fiction = article('Fiction', 'Fiction is invented. A work of fiction can be long. I read fiction.', ['Fictional'])
+  const color = await judge(film, [character, green], 'Green')
+  assert.equal(proofOf(color), 'He is a large, [green]-skinned ogre.')
+  assert.equal(color.stop.leg.article, 'Shrek (character)')
+  assert.equal(proofOf(await judge(film, [character, fiction], 'Fiction')), 'Shrek is a [fictional] ogre character.')
+  assert.equal(proofOf(await judge(green, [character], 'Shrek (character)')), 'He is a large, [green]-skinned ogre.')
+  assert.equal((await judge(film, [green], 'Green')).kind, 'miss')
+  assert.equal((await judge(article('Ada', 'She wore green.'), [green], 'Green')).kind, 'miss')
+})
+
+test('saline water connects to both salt bridges and electrolysis', async () => {
+  const water = article('Saline water', 'It contains dissolved salts.\n===Electrolysis===\nSome hydrogen is created by [[electrolysis]].')
+  const bridge = article('Salt bridge', 'The bridge uses concentrated aqueous [[potassium chloride]] solution.')
+  const electrolysis = article('Electrolysis', 'A reaction driven by electric current.')
+  const battery = article('Electric battery', 'A voltaic pile uses [[saline water|salt water]].\n[[File:Cell.png|thumb|A voltaic cell with a [[salt bridge]].]]')
+  const saltBridge = await judge(water, [bridge], 'Salt bridge', {}, { sources: [battery] })
+  assert.equal(proofOf(saltBridge), 'A voltaic pile uses [salt water].')
+  assert.equal(saltBridge.stop.leg.related.label, 'salt bridge')
+  assert.equal(saltBridge.stop.leg.article, 'Electric battery')
+  assert.equal(proofOf(await judge(water, [electrolysis], 'Electrolysis')), 'Some hydrogen is created by [electrolysis].')
+})
+
 test('a word that is usually a verb needs a real link', async () => {
   const lead = article('Lead', 'Lead is a metal. Pipes were made of lead. Old paint has lead in it. Is lead safe? No.')
   assert.equal((await judge(article('Ada', 'She would lead them. They lead the way. To lead is hard. Leads were cut.'), [lead], 'Lead')).kind, 'miss')
@@ -140,6 +193,84 @@ test('a word with several meanings becomes the one that fits', async () => {
 test('when no meaning fits, it asks about the main one', async () => {
   const call = await judge(article('Moon', 'It orbits the Earth.'), TOASTS, 'Toast', TOAST)
   assert.deepEqual([call.kind, call.title], ['unsure', 'Toast (salutation)'])
+})
+
+test('an ambiguous film title favors a film that also connects to the destination', async () => {
+  const film = article('Film', 'Moving pictures are an art form.')
+  const oldMovie = article('The Gladiator (1938 film)', 'It is a fantasy comedy [[film]].')
+  const romanMovie = article('Gladiator (2000 film)', 'It is a [[film]] set in the [[Roman Empire]].')
+  const fighter = article('Gladiator', 'A fighter in an arena.')
+  const rome = article('Roman Empire', 'It governed much of Europe.')
+  const others = Array.from({ length: 7 }, (_, i) => article(`Other meaning ${i}`, 'Nothing connected.'))
+  const pages = [fighter, oldMovie, ...others, romanMovie]
+  const titles = pages.map(({ title }) => title)
+  const call = await judge(film, pages, 'The Gladiator', { 'The Gladiator': titles }, { end: rome })
+  assert.deepEqual([call.kind, call.stop?.title, call.arrival?.label], ['stop', romanMovie.title, 'Roman Empire'])
+  const suggestion = await judge(film, pages, 'Gladiator', {}, { end: rome, otherMeanings: { Gladiator: titles } })
+  assert.deepEqual(suggestion, { kind: 'unsure', title: romanMovie.title })
+  assert.equal((await judge(oldMovie, [rome], 'Roman Empire', {}, { end: rome })).kind, 'miss')
+})
+
+test('the Colosseum connects to Roman gladiators through a link in either direction', async () => {
+  const colosseum = article('Colosseum', 'It hosted [[gladiatorial]] contests.')
+  const gladiator = article('Gladiator', 'Gladiators fought in the [[Colosseum]].', ['Gladiatorial', 'Gladiators'])
+  assert.equal((await judge(colosseum, [gladiator], 'Gladiator')).kind, 'stop')
+  assert.equal((await judge(gladiator, [colosseum], 'Colosseum')).kind, 'stop')
+})
+
+test('a third article can supply proof when both subjects are linked in a sentence', async () => {
+  const peanut = article('Peanut butter', 'A spread made of ground peanuts.')
+  const jelly = article('Fruit preserves', 'Preserved fruit.', ['Jelly'])
+  const unrelated = article('Lunch', 'She brought [[peanut butter]]. He brought [[jelly]].\n* [[Peanut butter]] and [[Jelly]]\nThey packed [[peanut butter]], [[jelly]], and [[carrots]].')
+  const recipe = article('Peanut butter and jelly sandwich', 'This sandwich combines [[peanut butter]] with [[jelly]].')
+  assert.equal((await judge(peanut, [jelly], jelly.title, {}, { sources: [unrelated] })).kind, 'miss')
+  const call = await judge(peanut, [jelly], jelly.title, {}, { sources: [unrelated, recipe] })
+  assert.equal(proofOf(call), 'This sandwich combines [peanut butter with jelly].')
+  assert.equal(call.stop.leg.article, recipe.title)
+})
+
+test('the same evidence finishes a line automatically or when the destination is typed', async () => {
+  const start = article('Bakery', 'We use [[oats]].')
+  const oats = article('Oats', 'A cereal grain.')
+  const honey = article('Honey', 'Bees produce it.')
+  const recipe = article('Granola', 'Mix [[oats]] with [[honey]].')
+  const options = { end: honey, sources: [recipe] }
+  const auto = await judge(start, [oats], 'Oats', {}, options)
+  const manual = await judge(oats, [], 'Honey', {}, options)
+  assert.equal(manual.kind, 'arrival')
+  assert.equal(auto.arrival.article, recipe.title)
+  assert.deepEqual(auto.arrival, manual.arrival)
+})
+
+test('a shared name needs supporting context in both passages', async () => {
+  const bean = article('Coffee bean', 'A seed.')
+  const grinder = article('Coffee grinder', 'A machine.')
+  const match = article('Espresso', 'Espresso starts with a [[coffee bean]]. A [[coffee grinder]] prepares it for espresso.')
+  const list = article('Buying groceries', 'A [[coffee bean]] is small. The [[coffee grinder]] is in the shop.')
+  const call = await judge(bean, [grinder], grinder.title, {}, { sources: [match] })
+  assert.equal(call.stop.leg.related.label, 'coffee grinder')
+  assert.equal((await judge(bean, [grinder], grinder.title, {}, { sources: [list] })).kind, 'miss')
+})
+
+test('a missing article or a failed evidence search is retryable, never a lost life', async () => {
+  const here = article('Guitar', 'A stringed instrument.')
+  await assert.rejects(judge(here, [], 'Orchestra'), /Try again/)
+  const game = createGame(here, END)
+  const source = article('Music', 'A [[guitar]] plays at the [[end]].')
+  let searches = 0
+  const referee = createReferee({
+    lookup: async () => ({ title: END.title, isExact: true }),
+    fetchPages: async () => [here, END],
+    sharedSources: async () => {
+      searches += 1
+      if (searches === 1) throw new Error('Busy')
+      return [source]
+    },
+  })
+  await assert.rejects(referee(game, END.title), /Busy/)
+  assert.equal((await referee(game, END.title)).kind, 'arrival')
+  assert.equal((await referee(game, END.title)).kind, 'arrival')
+  assert.equal(searches, 2)
 })
 
 test('an ambiguous word never becomes a page that does not exist, or one already on the line', async () => {

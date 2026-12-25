@@ -1,3 +1,4 @@
+import { EVERYDAY_WORDS } from './everyday-words.js'
 import { countWords, linkCost } from './closeness.js'
 
 // Turns raw Wikipedia markup into links, each with the sentence it appears in
@@ -259,6 +260,70 @@ export function readArticle(wikitext) {
     notes: notes.map((note) => tidy(note).trim()),
     noteLinks: notes.flatMap((sentence) => linksInSentence({ sentence }, new Map())),
   }
+}
+
+// For separate passages, require both a shared word in the link labels
+// and a different, distinctive word in the surrounding text.
+const COMMON_CONTEXT = /^(?:between|through|including|another|several|example|following|different|because|without|however)$/
+function contextKeys({ label, before, after }) {
+  const labels = label.toLowerCase().match(/\p{L}{4,}/gu) ?? []
+  const context = `${before} ${after}`.toLowerCase().match(/\p{L}{7,}/gu) ?? []
+  const distinctive = context.filter((word) => !labels.includes(word) && !EVERYDAY_WORDS.has(word) && !COMMON_CONTEXT.test(word))
+  return labels.flatMap((name) => distinctive.map((word) => `${name} ${word}`))
+}
+
+function aroundLinks(sentence, start, last = start) {
+  const end = last.index + last[0].length
+  return {
+    before: shortenStart(tidy(sentence.slice(0, start.index)).trimStart()),
+    label: tidy(sentence.slice(start.index, end)),
+    after: shortenEnd(tidy(sentence.slice(end)).trimEnd()),
+  }
+}
+
+function isEnumeration(sentence, links) {
+  let adjacent = 0
+  for (let i = 1; i < links.length; i += 1) {
+    const previous = links[i - 1]
+    const gap = sentence.slice(previous.index + previous[0].length, links[i].index).trim()
+    adjacent = /^(?:,|,?\s*(?:and|or))$/i.test(gap) ? adjacent + 1 : 0
+    if (adjacent >= 2) return true
+  }
+  return false
+}
+
+/** A shared source must actually discuss the pair, beyond listing both links. */
+export function findSharedLink(wikitext, firstTitles, secondTitles) {
+  const { prose, otherBlocks } = dissect(wikitext)
+  const contexts = new Map()
+  let paired = null
+  const captions = otherBlocks.filter((block) => /^(?:File|Image):/i.test(block))
+    .flatMap((block) => notesIn(block, { hasLabels: false }))
+  const passages = sentencesIn(prose).filter(({ isListItem }) => !isListItem).map(({ sentence }) => sentence)
+  for (const sentence of [...passages, ...captions]) {
+    const links = [...sentence.matchAll(LINK)]
+    if (!links.length || links.length > 6 || isEnumeration(sentence, links)) continue
+    const first = links.find((link) => firstTitles.has(normalizeTitle(link[1])))
+    const second = links.find((link) => secondTitles.has(normalizeTitle(link[1])))
+    if (first === second) continue
+    if (first && second) {
+      const [earlier, later] = first.index < second.index ? [first, second] : [second, first]
+      const passage = aroundLinks(sentence, earlier, later)
+      if (passage.label.length <= MAX_CONTEXT) return passage
+      continue
+    }
+    if (paired) continue
+    const passage = aroundLinks(sentence, first ?? second)
+    for (const key of contextKeys(passage)) {
+      const previous = contexts.get(key)
+      if (previous && previous.isFirst !== Boolean(first)) {
+        paired = first ? { ...passage, related: previous.passage } : { ...previous.passage, related: passage }
+        break
+      }
+      contexts.set(key, { isFirst: Boolean(first), passage })
+    }
+  }
+  return paired
 }
 
 /** Cuts a passage in three around a match, keeping only what is near it. */
