@@ -3,6 +3,8 @@
 A daily game with kittens. Get from one thing to another by naming what connects them, with Wikipedia as the referee.
 The more obscure your stops, the higher your score.
 
+**Play it:** https://wikillion.vercel.app
+
 ## How it works
 
 - Everyone gets the same pair each day. You can also play a random pair, or make your own and share the link.
