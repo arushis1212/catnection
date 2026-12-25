@@ -45,3 +45,7 @@ test('the address for search engines is not in the page, where chat apps would f
   assert.ok(!page.includes('rel="canonical"'))
   assert.match(read('src/main.js'), /canonical/)
 })
+
+test('the page still proves to Google whose it is', () => {
+  assert.match(page.slice(0, page.indexOf('</head>')), /<meta name="google-site-verification" content="[\w-]{20,}">/)
+})
