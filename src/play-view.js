@@ -1,7 +1,7 @@
 import { attachSuggestions } from './suggestions.js'
 import { canNudge, goalPrompt, nudge } from './nudge.js'
 import { compareLink, recap } from './recap.js'
-import { photoLimitFor } from './daily.js'
+import { challengeFor } from './daily.js'
 import { NO_CLOCK, createClock, needsRetryTime } from './clock.js'
 import { el } from './dom.js'
 import { MAX_LIVES, addMiss, addStop, arrive, canTakeBack, degreesText, lineOf, photosLeft, rematchResult, scoreOf, shareText, takeBack } from './game.js'
@@ -65,7 +65,7 @@ export function layTable(label, isPeaceful = false) {
  */
 export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isResumed = false, onChange, onStep, onPeace, endNote, onAnswer, onNext, onRematch, target = 0 }) {
   let game = isResumed || firstGame.isPeaceful ? firstGame :
-    { ...firstGame, photoLimit: photoLimitFor(firstGame.from.title, firstGame.to.title) }
+    { ...firstGame, ...challengeFor(firstGame.from.title, firstGame.to.title) }
   let isBusy = false
   let hasStarted = firstGame.isPeaceful
   let hasBegun = isResumed
@@ -89,13 +89,15 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
 
   const titles = () => [game.from.title, ...game.stops.map((s) => s.title), game.to.title]
   const here = () => game.stops.at(-1)?.title ?? game.from.title
+  const blocked = game.isPeaceful ? null : game.offLimits
+  const exclusions = () => blocked ? [blocked, ...titles()] : titles()
 
   // The clue uses the same page already loaded for spelling and judging.
   // Opening it never edits the guess, resets the clock or changes the score.
   const clue = el('div', { id: 'nudge', role: 'status', hidden: true })
   const help = button('Stuck?', () => {
     if (!clue.hidden) return hideClue()
-    const hint = nudge(judge.linksFor(here()), titles())
+    const hint = nudge(judge.linksFor(here()), exclusions())
     const question = goalPrompt(game)
     if (isBusy || (!hint && !question)) return
     clue.replaceChildren()
@@ -122,7 +124,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
 
   function showTools() {
     const playing = game.status === 'playing' && hasStarted
-    help.hidden = !playing || !canNudge(game) || !(goalPrompt(game) || nudge(judge.linksFor(here()), titles()))
+    help.hidden = !playing || !canNudge(game) || !(goalPrompt(game) || nudge(judge.linksFor(here()), exclusions()))
     ui.tools.hidden = !playing || !(game.stops.length || game.isPeaceful || !help.hidden)
   }
 
@@ -142,6 +144,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     showMood(isOver ? (game.status === 'won' ? 'happy' : 'asleep') : 'awake')
     hang(newest)
     ui.tag.textContent = isOver ? label : progress(target && hasStarted ? `Beat ${target} points` : label, game)
+    if (blocked && !isOver) ui.tag.textContent += ` · Skip ${blocked}`
     const left = photosLeft(game)
     ui.remaining.hidden = !Number.isFinite(left)
     ui.remaining.textContent = left === 1 ? 'Last photo' : Number.isFinite(left) ? photos(left) + ' left' : ''
@@ -158,6 +161,8 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     ui.terms.textContent = Number.isFinite(left)
       ? `${intro}. ${SECONDS_PER_STOP} seconds per photo. ${game.sprint ? 'No clues or retakes.' : 'A miss costs one kitten.'}`
       : `${SECONDS_PER_STOP} seconds per photo. A miss costs one kitten.`
+    ui.detour.hidden = !blocked || isOver
+    ui.detour.textContent = blocked ? `The cat took “${blocked}”. Find a way around it.` : ''
     ui.guess.hidden = isOver || !hasStarted
     ui.clock.hidden = isOver || !hasStarted || game.isPeaceful
     hideClue()
@@ -278,6 +283,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     if (call.kind === 'refused') {
       hang()
       if (call.reason === 'tried') return say(`You already tried ${call.title} here. Your kittens are safe.`)
+      if (call.reason === 'shortcut') return say(`Skip ${call.title} this round. Your kittens are safe.`)
       return say(REFUSALS[call.reason], true)
     }
     if (call.kind === 'unsure') {
@@ -392,7 +398,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   }, { signal })
   const clearIdeas = attachSuggestions(ui.stop, ui.ideas, {
     signal, lookup: wiki.suggest, context: () => judge.linksFor(here()),
-    played: () => [game.from.title, ...game.stops.map(s => s.title)],
+    played: () => exclusions().slice(0, -1),
   })
   if (game.isPeaceful && game.status === 'playing') prepare()
   ui.undo.addEventListener('click', undo, { signal })

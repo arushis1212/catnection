@@ -18,6 +18,22 @@ function page(title, text, description = '', aliases = []) {
 }
 const goal = page('Destination', 'A faraway place.')
 
+test('a completed production technique can finish a film connection but a proposal cannot', async () => {
+  const technique = page('Stop motion animation', 'A technique used by animators.')
+  async function result(text) {
+    const film = page('The Sculptor', 'A comedy. It was released in May. It features puppets. ' + text, '2008 animated film')
+    const judge = createReferee({
+      lookup: async title => ({ title, isExact: true }), sharedSources: async () => [],
+      fetchPages: async titles => titles.map(title => [film, technique].find(p => p.title === title)),
+    })
+    return (await judge(createGame(technique, film), film.title)).kind
+  }
+  const twice = ' The film won an award for feature film stop motion animation.'
+  assert.equal(await result('The studio hired a team to complete the final stop motion animation.' + twice), 'arrival')
+  assert.notEqual(await result('They considered using stop motion animation.' + twice), 'arrival')
+  assert.notEqual(await result('They failed to complete the final stop motion animation.' + twice), 'arrival')
+})
+
 test('objects and locations with explicit roles in gameplay count as stops, not automatic wins', async () => {
   const work = page('Treasure Lane', 'Items such as coins and paintings can be donated to the town museum. ' +
     'A curator works at the town museum.', 'Adventure video game')

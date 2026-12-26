@@ -1,5 +1,4 @@
-import { examples } from './examples.js'
-import { practice } from './practice.js'
+import { challengeFor, routesFor } from './daily.js'
 import { addStop, arrive, createGame } from './game.js'
 import { createReferee } from './referee.js'
 import { connect } from './search.js'
@@ -48,7 +47,8 @@ export async function answersFor(wiki, from, to, { previous, played, onSearch = 
   const unseen = result => result.routes.filter(r => r.stops.slice(1, -1).map(t => result.about.get(t).title).join('|') !== played)
   let same
   if (!previous) {
-    const lines = [...examples, ...practice].filter(line => line[0] === from && line.at(-1) === to)
+    const { offLimits } = challengeFor(from, to)
+    const lines = routesFor(from, to).filter(line => !line.includes(offLimits))
     if (lines.length) {
       try {
         const result = await verify(wiki, from, to, lines)

@@ -12,6 +12,26 @@ const ownTitle = page => page.title.replace(/ \([^()]+\)$/, '')
 const pluralOf = noun => /fe?$/.test(noun) ? noun.replace(/fe?$/, 'ves') :
   /[^aeiou]y$/.test(noun) ? noun.slice(0, -1) + 'ies' : noun + (/(?:s|x|z|ch|sh)$/.test(noun) ? 'es' : 's')
 
+// A technique used to make the film is different from one that was
+// considered, abandoned or just mentioned in a review.
+export function productionProof(work, technique) {
+  const name = technique.title.toLowerCase()
+  if (!/\b(?:film|movie|television series)\b/i.test(work.description) ||
+      !/^(?:[a-z-]+ ){0,2}(?:animation|photography|cinematography|effects|editing|recording)$/.test(name)) return null
+  const term = word(name)
+  const lines = [...new Set(work.sentences.filter(s => term.test(s) && !negative.test(s)))]
+  if (lines.length < 2) return null
+  for (const line of lines) {
+    const match = term.exec(line)
+    if (!/\b(?:completed?|produced|created|provided|handled|finished) (?:the |its )?(?:final )?$/i.test(line.slice(0, match.index)) ||
+        /\b(?:considered|abandoned|planned|proposed|could|would|cancelled|canceled)\b/i.test(line)) continue
+    if (/^[,.;]|^ (?:for|in|on|of) /i.test(line.slice(match.index + match[0].length))) {
+      return sentence(work, line, match, 'Production')
+    }
+  }
+  return null
+}
+
 // A collectible or a place the player uses may appear only once. Require
 // an in-game action on the noun itself, not a review or a launch event.
 export function gameplayProof(work, subject) {
@@ -30,6 +50,25 @@ export function gameplayProof(work, subject) {
     const place = /\bitems?\b.*\b(?:donated|sold|taken) to the (?:[a-z]+ )?$/i.test(before) &&
       work.sentences.some(other => other !== line && word(noun).test(other) && !negative.test(other))
     if (action || item || place) return sentence(work, line, match, 'Gameplay')
+  }
+  return null
+}
+
+// An ambiguous word may be both a verb and a physical output. Require
+// independent descriptions of the output and quote the actual action.
+export function outputProof(work, topic) {
+  const noun = topic.title.toLowerCase()
+  if (!/^(?:sound|light|heat|energy|electricity|radiation|vibration|pressure)$/.test(noun)) return null
+  const pattern = new RegExp('\\b(?:produce|emit|generate|release)s? (?:[a-z]+ ){0,4}(' + noun +
+    's?)(?=[,.;]| (?:from|in|at|on|of|when|that|by|with|through|and) |$)')
+  let first
+  for (const line of work.sentences) {
+    if (!line.includes(noun) || negative.test(line) || /\b(?:no|cannot|could|might|would|unable to)\b/i.test(line)) continue
+    const match = pattern.exec(line)
+    if (!match) continue
+    if (first && first.line !== line) return first.proof
+    first = { line, proof: sentence(work, line,
+      { 0: match[1], index: match.index + match[0].length - match[1].length }, 'Output') }
   }
   return null
 }

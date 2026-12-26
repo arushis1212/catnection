@@ -21,6 +21,10 @@ export function contextualTarget(current, guess, expand = false) {
   if (key.length < 3 || guess.includes('(')) return null
   const links = [...current.links, ...current.noteLinks]
   const matching = links.filter(l => l.label.toLowerCase() === key && base(l.target) === key)
+  // A caption may repeat the name of one specific example. If the
+  // player named a linked article exactly, keep that sense.
+  const exact = matching.find(l => l.target.toLowerCase() === key)
+  if (exact) return exact.target
   if (matching.length) return uniqueLeader(matching)
   if (!expand) return null
   const phrases = links.filter(({ label, target }) => {

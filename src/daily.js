@@ -2,6 +2,8 @@ import { practice } from './practice.js'
 import { examples } from './examples.js'
 import { isTooBroad } from './broad.js'
 import { MAX_STOPS } from './game.js'
+import { alternates } from './alternates.js'
+import { EVERYDAY_WORDS } from './everyday-words.js'
 
 const FIRST_DAY = Date.UTC(2026, 11, 24)
 const DAY_MS = 86_400_000
@@ -51,14 +53,31 @@ export const PRACTICE_PAIRS = practice.map(route => [route[0], route.at(-1)]).fi
   return true
 })
 
-// Keep only the length. The referee never sees a route or adjusts the
-// challenge mid-round. Order matters because the finish test is stricter.
-const limits = new Map()
-for (const line of [...examples, ...practice]) {
+// Order matters because the finish test is stricter. Do not offer a
+// detour unless a second playtested path fits in the same round.
+const paths = new Map()
+for (const line of [...examples, ...practice, ...alternates]) {
   const size = line.length - 2
   if (size < 1 || size > MAX_STOPS || new Set(line).size !== line.length || line.slice(1, -1).some(isTooBroad)) continue
   const key = line[0] + '|' + line.at(-1)
-  limits.set(key, Math.max(3, Math.min(size, limits.get(key) ?? MAX_STOPS)))
+  if (!paths.has(key)) paths.set(key, [])
+  const routes = paths.get(key)
+  if (!routes.some(r => r.join('|') === line.join('|'))) routes.push(line)
 }
 
-export const photoLimitFor = (from, to) => limits.get(from + '|' + to) ?? 4
+export const routesFor = (from, to) => paths.get(from + '|' + to) ?? []
+
+export function challengeFor(from, to) {
+  const routes = routesFor(from, to).slice().sort((a, b) => a.length - b.length || a[1].length - b[1].length)
+  if (!routes.length) return { photoLimit: 4 }
+  const shortest = routes[0].length - 2
+  for (const route of routes) {
+    if (route.length > 4) break
+    for (const word of route.slice(1, -1)) {
+      const common = EVERYDAY_WORDS.has(word.toLowerCase())
+      if (!common && !(route.length === 3 && /^[A-Z][a-z]+(?: [a-z]+)?$/.test(word))) continue
+      if (routes.some(r => r.length <= 5 && !r.includes(word))) return { photoLimit: 3, offLimits: word }
+    }
+  }
+  return { photoLimit: Math.max(2, shortest) }
+}

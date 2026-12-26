@@ -42,6 +42,9 @@ test('the dialogue lookup uses the exact title and ignores unrelated redirects',
 })
 
 test('ambiguous partial names need a clear leader, and exact titles take precedence', () => {
+  const ride = article('Fair', 'Ride the [[Big wheel]]. This is a [[Big Wheel (1900)|Big Wheel]].')
+  ride.noteLinks = [{ target: 'Big Wheel (1900)', label: 'Big Wheel' }]
+  assert.equal(contextualTarget(ride, 'Big wheel'), 'Big wheel')
   const page = article('Series', '[[Alma Reed]] and [[Alma Parks]].')
   assert.equal(contextualTarget(page, 'Alma', true), null)
   const episode = article('Episode', '[[Alma Reed]] and [[Alma Parks]]. [[Alma Reed]] returns.')

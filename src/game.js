@@ -88,6 +88,7 @@ export function shareText(game, label, url) {
     url = challenge.href
   }
   if (game.photoLimit && !game.isPeaceful) label += ` · ${game.photoLimit} photos`
+  if (game.offLimits && !game.isPeaceful) label += ` · Skip ${game.offLimits}`
   const squares = game.stops.map((s) => tierFor(s.points).square).join('')
   const result = game.status === 'won'
     ? `${scoreOf(game)} points in ${degreesText(game.stops.length + 1)}`
@@ -100,7 +101,8 @@ export function shareText(game, label, url) {
 export function isGame(value) {
   const isCard = (card) => typeof card?.title === 'string'
   return isCard(value?.from) && isCard(value?.to) && Array.isArray(value.stops)
-    && (value.photoLimit === undefined || (Number.isInteger(value.photoLimit) && value.photoLimit >= 3 &&
+    && (value.offLimits === undefined || typeof value.offLimits === 'string' && value.offLimits.length <= 100)
+    && (value.photoLimit === undefined || (Number.isInteger(value.photoLimit) && value.photoLimit >= 2 &&
       value.photoLimit <= MAX_STOPS && (value.isPeaceful || value.status !== 'playing' || value.stops.length < value.photoLimit)))
     && (value.missedHere === undefined || typeof value.missedHere === 'boolean')
     && (value.missedTitles === undefined || Array.isArray(value.missedTitles) && value.missedTitles.every(t => typeof t === 'string'))

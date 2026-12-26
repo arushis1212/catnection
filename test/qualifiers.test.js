@@ -79,6 +79,12 @@ test('a genre redirect keeps the full phrase instead of searching for a work nam
   assert.equal(queries.length, 1)
 })
 
+test('a redirect from a production technique to the noun is not a title search', async () => {
+  const { judge, queries } = setup([{ title: 'Animation' }])
+  assert.equal((await judge(game, 'animated film')).title, 'Animation')
+  assert.equal(queries.length, 1)
+})
+
 test('offer at most three choices even for common names', async () => {
   const { judge } = setup([], ['A', 'B', 'C', 'D'].map(artist => ({ title: `Home (${artist} song)` })))
   const call = await judge(game, 'Home song')

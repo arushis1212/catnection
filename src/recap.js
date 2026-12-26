@@ -4,7 +4,7 @@ import { bestMove, MAX_STOPS, scoreOf } from './game.js'
 import { tierFor } from './points.js'
 import { examples } from './examples.js'
 import { picks } from './picks.js'
-import { practice } from './practice.js'
+import { routesFor } from './daily.js'
 
 const line = game => [game.from.title, ...game.stops.map(s => s.title), game.to.title]
 const MAX_FRAGMENT = 5000
@@ -36,8 +36,8 @@ export function friendRoute(hash, game) {
 
 export function alternative(game) {
   const played = line(game)
-  const others = [...examples, ...practice].filter(route => route[0] === played[0] && route.at(-1) === played.at(-1))
-  for (const route of others) {
+  for (const route of routesFor(played[0], played.at(-1))) {
+    if (!game.isPeaceful && (route.includes(game.offLimits) || route.length - 2 > game.photoLimit)) continue
     const i = route.findIndex(t => !played.includes(t))
     if (i > 0) return { route, i }
   }
@@ -50,7 +50,7 @@ export function featured(game) {
   const pick = picks.find(p => p.from === game.from.title && p.to === game.to.title)
   if (!pick) return null
   const route = examples.find(r => r[0] === pick.from && r.at(-1) === pick.to && r.includes(pick.via))
-  if (!route) return null
+  if (!route || (!game.isPeaceful && route.includes(game.offLimits))) return null
   const i = route.indexOf(pick.via)
   return { ...pick, route, i, found: game.stops.some(s => s.title === pick.via) }
 }

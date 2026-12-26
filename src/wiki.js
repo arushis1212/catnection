@@ -151,8 +151,11 @@ export function createWiki({ fetchFn = (...args) => fetch(...args), signal, wait
     if (match && isRealPage(match)) {
       // A redirect may simply translate "action movie" to "action film".
       // Preserve literal phrases before looking for a work called "Action".
-      if (!work || match.title.toLowerCase() === title.toLowerCase() ||
-          (!work.year && match.title.toLowerCase() === work.name.toLowerCase() + ' ' + work.kind)) {
+      const canonical = match.title.toLowerCase()
+      const subject = work?.name.toLowerCase()
+      if (!work || canonical === title.toLowerCase() ||
+          (!work.year && (canonical === subject + ' ' + work.kind ||
+            /ated$/.test(subject) && canonical === subject.replace(/ated$/, 'ation')))) {
         return { title: match.title, isExact: true }
       }
       if (matchesWork(match, work)) return { works: [match] }

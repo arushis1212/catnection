@@ -27,6 +27,7 @@
   <link rel="preload" as="image" type="image/webp" href="art/hills-tall.webp" media="(orientation: portrait)" fetchpriority="high">
   <link rel="preload" as="image" type="image/webp" href="art/yard-wide.webp" media="(orientation: landscape)" fetchpriority="high">
   <link rel="preload" as="image" type="image/webp" href="art/hills-wide.webp" media="(orientation: landscape)" fetchpriority="high">
+  <link rel="modulepreload" href="src/alternates.js">
   <link rel="modulepreload" href="src/art.js">
   <link rel="modulepreload" href="src/broad-titles.js">
   <link rel="modulepreload" href="src/broad.js">
@@ -108,6 +109,7 @@
       <div id="lives" role="img" aria-label="3 of 3 kittens still awake"><img src="art/kitten-cream-awake.webp" width="251" height="340" class="kitten awake" alt=""><img src="art/kitten-ginger-awake.webp" width="247" height="340" class="kitten awake" alt=""><img src="art/kitten-grey-awake.webp" width="255" height="340" class="kitten awake" alt=""></div>
     </div>
     <div class="panel">
+      <p id="detour" hidden></p>
       <div id="clock" hidden><span id="remaining" hidden></span><div class="track"><img src="art/sun.webp" width="357" height="360" alt=""></div><span id="seconds" role="timer" aria-label="Seconds left"></span><span id="hurry" class="unseen" role="status"></span></div>
       <div id="ready">
         <h2 id="welcome">Ready?</h2>
@@ -123,7 +125,7 @@
       <form id="guess" autocomplete="off" hidden>
         <label for="stop" id="ask"></label>
         <div class="row">
-          <input id="stop" maxlength="100" role="combobox" aria-describedby="remaining" aria-autocomplete="list" aria-controls="ideas" aria-expanded="false" required enterkeyhint="go" autocapitalize="off">
+          <input id="stop" maxlength="100" role="combobox" aria-describedby="remaining detour" aria-autocomplete="list" aria-controls="ideas" aria-expanded="false" required enterkeyhint="go" autocapitalize="off">
           <button type="submit" class="go">Peg it</button>
         </div>
         <div id="ideas" role="listbox" aria-label="Article spellings" hidden></div>
@@ -150,7 +152,8 @@
       <p>Name something connected to the first photo, then something connected to that. When your stop has a strong Wikipedia connection to the last photo, you win automatically.</p>
       <p><b>Surprise yourself.</b> An unexpected link can earn more than an obvious one. Get there in five photos or fewer for a bonus.</p>
       <p><b>No countries, states, big cities or dates.</b> They connect to everything, which is boring.</p>
-      <p><b>Three to five photos.</b> Only the photos you add count. Your last one has to connect both sides. If it falls short, a kitten nods off and you can try again while you have kittens left. A miss, an undo or a timeout costs one kitten. Unclear guesses get another try. In a sprint, you get one shot at the final photo.</p>
+      <p><b>Two to five photos.</b> Only the photos you add count. Sometimes the cat takes one shortcut away. You’ll see the word to skip before you start. Trying it costs nothing.</p>
+      <p><b>Last photo?</b> Connect both sides. If your photo falls short, a kitten nods off and you can try again while you have kittens left. A miss, an undo or a timeout costs one kitten. Unclear guesses get another try. In a sprint, a photo that falls short ends the round.</p>
       <p><b>Want it calmer?</b> Play in peace: there’s no timer and no way to lose, so you can keep going until the two things connect.</p>
     </div>
     <section class="panel" id="questions">

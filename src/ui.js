@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id)
 
 export const ui = Object.fromEntries([
   'daily', 'random', 'custom', 'lives', 'mascot', 'ready', 'start', 'peace', 'clock', 'seconds', 'hurry', 'title', 'tag', 'line', 'guess', 'ask', 'stop', 'ideas', 'say', 'tools', 'undo', 'peek',
-  'choices', 'welcome', 'terms', 'remaining', 'sprint', 'done', 'steps', 'pair', 'from', 'to', 'rules',
+  'choices', 'welcome', 'terms', 'remaining', 'detour', 'sprint', 'done', 'steps', 'pair', 'from', 'to', 'rules',
 ].map((id) => [id, $(id)]))
 ui.peg = ui.guess.querySelector('button')
 
@@ -36,6 +36,7 @@ export function clearLives() {
 
 /** Clears everything a previous game or answer left behind. */
 export function clearBoard() {
+  ui.detour.hidden = true
   ui.guess.hidden = true
   ui.ready.hidden = true
   ui.clock.hidden = true

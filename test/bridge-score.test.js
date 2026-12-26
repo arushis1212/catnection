@@ -12,6 +12,15 @@ const goal = page('Life jacket', ['Buoyancy', 'Flotation'])
 const use = { article: 'Workshop', before: 'The acacia bark is pressed with ', label: 'cork', after: ' for insulation.' }
 const arrival = { article: 'Life jacket', before: 'A buoyant layer of ', label: 'cork', after: ' keeps the wearer afloat.' }
 
+test('a shared category in the descriptions cannot earn a different-subject bonus', () => {
+  const a = { ...page('Marble', [], ['The marble is polished.']), description: 'Metamorphic rock' }
+  const b = { ...page('Slate', [], ['The slate is quarried.']), description: 'Fine-grained rock made from shale' }
+  const leg = { article: a.title, before: 'Other stones at the quarry include ', label: 'slate', after: '.', cost: 3 }
+  const move = scoreMove(a, b, leg, 100, null, goal, arrival)
+  assert.ok(move.points < 50)
+  assert.ok(!move.breakdown.some(([label]) => label === 'Different subject matter'))
+})
+
 test('a detail supported by two shared topics earns credit even without a hyperlink', () => {
   const detail = scoreMove(craft, material, use, 900, null, goal)
   assert.ok(detail.points >= 65)

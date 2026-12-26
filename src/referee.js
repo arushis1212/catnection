@@ -1,5 +1,6 @@
 import { checkSense } from './facts.js'
-import { activityProof, classRule, definingUse, depictionProof, equipmentProof, eventProof, gameplayProof, habitatProof, productProof, teamSize } from './specifics.js'
+import { activityProof, classRule, definingUse, depictionProof, equipmentProof, eventProof, gameplayProof,
+  habitatProof, outputProof, productionProof, productProof, teamSize } from './specifics.js'
 import { backgroundReference, catchAll, incidentalComparison } from './closeness.js'
 import { fieldDefinition, topicalProof, clearerProof, fractionOf, incidentalTrade, roleProof, uncertainSense } from './relationships.js'
 import { whyTooBroad } from './broad.js'
@@ -62,7 +63,7 @@ const findName = (a, b) => mention(a, b) || mention(b, a)
 const articleTie = (a, b) => findLink(a, b) || findName(a, b)
 const roleTie = (a, b) => roleProof(a, b) || roleProof(b, a)
 const option = page => ({ title: page.title, description: page.description ?? '' })
-const directProof = (a, b) => activityProof(a, b) || eventProof(a, b) || habitatProof(a, b) || equipmentProof(a, b)
+const directProof = (a, b) => activityProof(a, b) || eventProof(a, b) || habitatProof(a, b) || equipmentProof(a, b) || productionProof(a, b)
 const supportedAction = (a, b) => directProof(a, b) || directProof(b, a)
 
 // Separate an explicit medium from a player's title without treating every
@@ -178,7 +179,7 @@ export function createReferee(wiki) {
     const check = finishing ? finishTie : articleTie
     let proof = fractionOf(a, b) || fieldDefinition(a, b) || fieldDefinition(b, a) || check(a, b) || await characterTie(a, b, check)
     if (!finishing && !proof?.cost && !proof?.relation && !proof?.wikiquote && !proof?.related) {
-      proof = definingUse(a, b) || definingUse(b, a) || proof
+      proof = definingUse(a, b) || definingUse(b, a) || outputProof(a, b) || outputProof(b, a) || proof
     }
     if (!proof && !finishing) proof = supportedAction(a, b) || roleTie(a, b) ||
       teamSize(a, b) || teamSize(b, a) ||
@@ -424,6 +425,8 @@ export function createReferee(wiki) {
     if (title === game.from.title || game.stops.some((s) => s.title === title)) return { kind: 'repeat', title }
 
     const isDestination = title === game.to.title
+    const blocked = game.isPeaceful ? undefined : game.offLimits
+    if (!isDestination && title === blocked) return { kind: 'refused', title, reason: 'shortcut' }
     const reason = isDestination ? null : whyTooBroad(title)
     if (reason) return { kind: 'refused', title, reason }
     // A reload starts with an empty cache. Read the previous photo in the
@@ -474,6 +477,7 @@ export function createReferee(wiki) {
         return { kind: 'unsure', title: activity }
       }
     }
+    if (!isDestination && title === blocked) return { kind: 'refused', title, reason: 'shortcut' }
     if (!leg && game.missedTitles?.includes(title)) return { kind: 'refused', title, reason: 'tried' }
     if (!leg) return { kind: 'miss', title, here }
     if (isDestination) return { kind: 'arrival', title, arrival: leg }

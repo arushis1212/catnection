@@ -20,6 +20,20 @@ function play(start, guess, meanings, { primary, goal = destination } = {}) {
   return judge(createGame(start, goal), guess)
 }
 
+test('a repeated physical output is stronger than an isolated ambiguous verb', async () => {
+  const links = term => Array.from({ length: 15 }, (_, i) => '[[' + term + ' ' + i + ']]').join(' ')
+  const primary = page('Sound', 'A sound propagates. The sound is audible. ' + links('Wave'))
+  const goal = page('Receiver', 'It captures [[Sound]].')
+  const attempt = extra => play(page('Chime', 'A chime is a percussion instrument. They sound the hours. ' +
+    'These chimes produce sound from the inside. ' + extra + ' ' + links('Metal')), 'sound',
+    [page('Sound (geography)', 'A geographical feature.')], { primary, goal })
+  const result = await attempt('The striker produces a clear sound.')
+  assert.equal(result.kind, 'stop')
+  assert.match(result.stop.leg.before, /produce/)
+  assert.notEqual((await attempt('It does not produce sound.')).kind, 'stop')
+  assert.notEqual((await attempt('The striker produces no sound.')).kind, 'stop')
+})
+
 test('several qualified readings of the same noun need a choice before earning a move', async () => {
   const start = page('Sound', 'Sound travels in waves.')
   const human = page('Human echolocation', 'People use [[Sound]] for orientation.', ['Echolocation (human)'])

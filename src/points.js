@@ -213,12 +213,22 @@ function independentBridge(from, next, goal, leg, arrival, overlap, repeated) {
   return !repeated && overlap.shared >= 2 && topicOverlap(next, goal).shared >= 2
 }
 
+// Short descriptions often name a shared class directly, even when
+// the articles mostly link to different examples and historical events.
+function category(page) {
+  const head = (page.description ?? '').toLowerCase().split(/,| (?:made|used|from|for|with|of|in|by|that|which) /, 1)[0]
+  const noun = head.split(' ').at(-1)
+  return /^[a-z]{4,}$/.test(noun) && !/^(?:type|kind|form|group|part|series)$/.test(noun) ? noun : null
+}
+
 function familiarMove(from, next, leg, overlap, reverse, use) {
   if (['Sold as', 'Class rule', 'Team size', 'Namesake'].includes(leg.relation)) return true
   if (leg.relation === 'Fraction') return false
   if (namedWork(next) && leg.article === next.title && !broad(from)) return false
   if (overlap.fraction >= 0.10 || overlap.shared >= 25) return true
   const ordinary = ordinarySubject(next) && ordinarySubject(from)
+  const family = ordinary && category(from)
+  if (family && family === category(next)) return true
   const classification = reverse && ordinary || leg.isMutual && (leg.isPassing ||
     ordinary && (overlap.fraction >= 0.05 || leg.article === from.title && leg.cost <= 1 && overlap.shared >= 2))
   const construction = /\b(?:made (?:of|from)|granules of|constructed (?:of|from))\b/i.test(leg.before)

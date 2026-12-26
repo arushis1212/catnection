@@ -1,4 +1,5 @@
 import { degreesText } from './game.js'
+import { challengeFor } from './daily.js'
 import { drawLine } from './line-view.js'
 import { answersFor } from './verified.js'
 import { drawSteps } from './steps-view.js'
@@ -15,7 +16,10 @@ export function showRoutes(wiki, from, to, { onPlay, played }) {
     const names = stops.map((s) => about.get(s).title)
     cards = stops.map((s, i) => ({ ...about.get(s), kind: i === 0 || i === stops.length - 1 ? 'end' : '' }))
     ui.title.textContent = `${names[0]} and ${names.at(-1)} are ${degreesText(legs.length)} apart`
-    ui.tag.textContent = routes.length > 1 ? `Route ${index + 1} of ${routes.length}` : ''
+    const { photoLimit, offLimits } = challengeFor(from, to)
+    const outside = names.includes(offLimits) || names.length - 2 > photoLimit
+    const number = routes.length > 1 ? `Route ${index + 1} of ${routes.length}` : ''
+    ui.tag.textContent = [number, outside && 'Peace mode route'].filter(Boolean).join(' · ')
     drawLine(ui.line, cards, { focus: 0 })
     drawSteps(ui.steps, names, legs)
     const next = (index + 1) % routes.length
