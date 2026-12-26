@@ -1,4 +1,5 @@
 import { colourTrait, topicOverlap } from './evidence.js'
+import { backgroundReference } from './closeness.js'
 import { escapePattern, quote } from './wikitext.js'
 
 const fractions = ['half', 'third', 'quarter|fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth',
@@ -105,7 +106,6 @@ export function roleProof(subject, system) {
   return null
 }
 
-const TIME_ASIDE = /(?:since|during|around|by|from) (?:the )?(?:time|days|era|reign|age|period) of $/i
 const ROLE = /\b(?:known for|named (?:for|after)|born in|invented|played (?:the |a )?role|used (?:in|to|for|as)|responsible for|designed (?:for|to)|speciali[sz]es in|developed|based on|founded|discovered|composed|depicts|located in|consists of|made (?:of|from))\b/i
 
 // A source may give its common name explicitly, or introduce itself and
@@ -176,7 +176,8 @@ export function clearerProof(a, b, proof) {
   // Keep a lower-case word from the naming story instead of replacing
   // it with a shorter opening sentence about the eponymous company.
   if (label === main && source.title.startsWith(other.title + ' ') && /\b(?:logo|name|flag)\b/i.test(original)) return proof
-  const weak = TIME_ASIDE.test(proof.before) || !proof.before && !proof.after ||
+  const background = backgroundReference(proof)
+  const weak = background || !proof.before && !proof.after ||
     /^See also: /.test(proof.before) || /\b(?:transitions between|sound of|campaign|tour in)\b/i.test(original)
   if (proof.isPassing && !source.title.endsWith(')') && base(source.title) !== main) {
     const lead = other.sentences[0] ?? ''
@@ -214,7 +215,8 @@ export function clearerProof(a, b, proof) {
   for (const [i, line] of source.sentences.entries()) {
     if (!line.includes(label) || line === original || line.length > 310) continue
     const match = pattern.exec(line)
-    if (!match || TIME_ASIDE.test(line.slice(0, match.index))) continue
+    if (!match || backgroundReference(quote(line, match))) continue
+    if (background && !ROLE.test(line) && !/\b(?:capital|home|member|part) of\b/i.test(line)) continue
     if (sales.test(line) || /\b(?:award|medal|honou?r|prize)\b/i.test(line)) continue
     const rank = (i < 3 ? 4 : 0) + (ROLE.test(line) ? 4 : 0) + (line.toLowerCase().includes(base(source.title)) ? 2 : 0)
       + (line.length < 170 ? 1 : 0)
@@ -228,6 +230,7 @@ export function clearerProof(a, b, proof) {
 // Only used to choose a more informative quote AFTER a connection passes.
 // Every explanation is a visible sentence from one of the two articles.
 const SUBJECTS = [
+  [/\banimation\b/i, /\banimated (?:television |comedy |TV )*(?:series|film|sitcom|show|short)\b/i],
   [/\bmathematics\b/i, /\b(?:mathematician|algebra|calculus|geometry|number theory)\b/i],
   [/\bastronomy\b/i, /\b(?:astronomer|observatory|telescopes?|celestial objects)\b/i],
   [/\bbiology\b/i, /\b(?:biologist|evolutionary biology|living organisms|cellular processes)\b/i],

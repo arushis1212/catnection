@@ -318,6 +318,32 @@ test('a passing mention keeps the line open, even if the player then types the d
   assert.deepEqual(manual, { kind: 'refused', title: end.title, reason: 'weak' })
 })
 
+test('repetition, shared topics and an opening link cannot turn background into a finish', async () => {
+  const common = '[[Painting]], [[Marble]], [[Sculpture]], [[Trade]], [[Pottery]] and [[Glass]].'
+  const end = article('Silver Kingdom', 'Silver Kingdom was a state. ' + common)
+  const start = article('Painting kit', 'A painting kit contains [[Ochre]].')
+  for (const line of [
+    'Ochre was used since the time of the [[Silver Kingdom]].',
+    'During the [[Silver Kingdom]], shipping was interrupted.',
+    'It broke the record previously held by [[Silver Kingdom]].',
+    'Using the metaphor of [[Silver Kingdom]], the author describes a landscape.',
+    'They traded clay, bread, milk, pearls, silver, [[Silver Kingdom]], tobacco and wool.',
+  ]) {
+    const stop = article('Ochre', line + ' ' + common + ' Since the days of Silver Kingdom, trade has grown.')
+    const auto = await judge(start, [stop], stop.title, {}, { end })
+    assert.equal(auto.stop.title, stop.title)
+    assert.equal(auto.arrival, null, line)
+    assert.equal((await judge(stop, [], end.title, {}, { end })).reason, 'weak', line)
+  }
+})
+
+test('a direct explanation can beat an opening timestamp', async () => {
+  const end = article('Silver Kingdom', 'Silver Kingdom was a state.')
+  const city = article('Port City', 'During the [[Silver Kingdom]], it was rebuilt. Port City was the capital of the [[Silver Kingdom]].')
+  const result = await judge(city, [], end.title, {}, { end })
+  assert.match(result.arrival.before, /capital of/)
+})
+
 test('a full name must recur in separate sentences, beyond lists and incidental references', async () => {
   const end = article('Silver Lake', 'A small lake.')
   const aside = 'The silver mine closed. The lake dried up.\n== History ==\nThey visited [[Silver Lake]] and left Silver Lake the same day.'

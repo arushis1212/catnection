@@ -1,6 +1,6 @@
 import { checkSense } from './facts.js'
 import { activityProof, classRule, definingUse, equipmentProof, eventProof, habitatProof, productProof } from './specifics.js'
-import { catchAll } from './closeness.js'
+import { backgroundReference, catchAll } from './closeness.js'
 import { fieldDefinition, topicalProof, clearerProof, fractionOf, incidentalTrade, roleProof, uncertainSense } from './relationships.js'
 import { whyTooBroad } from './broad.js'
 import { contextualTarget, contextScore, dialogue, quantity, sharedExplanation, topicOverlap } from './evidence.js'
@@ -67,15 +67,25 @@ const supportedAction = (a, b) => directProof(a, b) || directProof(b, a)
 
 function finishTie(a, b) {
   const link = sentenceLink(a, b)
-  // A simile may describe a third subject ("its eyes are as smooth as
-  // glass"). A lead position alone doesn't make that a defining tie.
-  const comparison = link && /\b(?:similar to|unlike|compared (?:with|to)|as [\w-]+ as) $/i.test(link.before)
-  if (canFinish(link) && (!comparison || link.isMutual)) return link
+  if (canFinish(link)) return link
   const { shared, fraction } = topicOverlap(a, b)
-  if (link && !comparison && !catchAll(link.before) && shared >= 5 && fraction >= 0.05) return link
+  if (link && !catchAll(link.before) && shared >= 5 && fraction >= 0.05 && !backgroundReference(link)) return link
+  if (link && backgroundReference(link) && (link.isMutual || !link.isPassing)) {
+    const better = clearerProof(a, b, link)
+    if (!backgroundReference(better)) return better
+  }
   const related = shared >= 3 && fraction >= 0.02
+  const action = supportedAction(a, b)
+  if (action) return action
   const strong = (source, other) => findStrongMention(source, other, related)
-  return supportedAction(a, b) || mention(a, b, strong) || mention(b, a, strong)
+  for (const [source, other] of [[a, b], [b, a]]) {
+    const proof = mention(source, other, strong)
+    if (!proof) continue
+    // A long list can coincide with a genuine definition in the lead.
+    const candidate = backgroundReference(proof) ? topicalProof(source, other, proof) : proof
+    if (!backgroundReference(candidate)) return candidate
+  }
+  return null
 }
 
 /** An ambiguous spelling can warrant a free retry, never acceptance. */
@@ -178,6 +188,7 @@ export function createReferee(wiki) {
       }
     }
     proof = topicalProof(a, b, clearerProof(a, b, proof))
+    if (finishing && proof && backgroundReference(proof)) proof = null
     checked.set(key, proof)
     return proof
   }

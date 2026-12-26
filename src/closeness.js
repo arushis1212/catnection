@@ -16,6 +16,25 @@ const SMALL_WORDS = new Set(['the', 'and', 'for', 'from', 'with'])
 
 export const catchAll = before => /\b(?:and|or|among) (?:various |many )?other $/i.test(before)
 
+// A link can be prominent, repeated and even reciprocal while only
+// supplying a date, a comparison or an item in somebody else's inventory.
+// Inspect the words around the actual match, not the topic of the page.
+export function backgroundReference({ before = '', label = '', after = '' }) {
+  if (/\b(?:since|during|around|by|from|in) (?:the )?(?:time|days|era|reign|age|period) of (?:the )?$/i.test(before)) return true
+  if (/^(?:during|around|since) (?:the )?$/i.test(before) && /^,/.test(after)) return true
+  if (/\b(?:metaphor of|as with|similar to(?: those (?:of|on))?|unlike|compared (?:with|to)|as [\w-]+ as) (?:an? |the )?$/i.test(before)) return true
+  if (/\b(?:faster|slower|more|less) (?:\w+ )?than (?:do )?(?:either )?(?:[\w-]+ or )?$/i.test(before)) return true
+  if (/\b(?:(?:first|second|third) (?:[^.;]{1,55} )?after|record (?:previously )?(?:held|set) by) $/i.test(before)) return true
+  if (/\b(?:derives?|root|etymology|derived from)\b.*['“"‘]$/i.test(before)) return true
+  if (/\b(?:absence of|allegations of|accused of) [^,.;]{0,50}$/i.test(before)) return true
+  if (/\b(?:chief|commander|member|officer|surgeon|leader) of $/i.test(before) && /^['’]s /.test(after)) return true
+  if (/^ (?:fold|pattern|shape|motif)\b/i.test(after) && /\b(?:basic|simple|named|so-called) $/i.test(before)) return true
+  const line = before + label + after
+  if (/\b(?:toppings?|ingredients?|condiments?|made (?:from|of)|used (?:for|to)|consists? of|components?|contains?)\b/i.test(line)) return false
+  const listed = /, (?:[\w-]+ )?$/.test(before) && /^, /.test(after)
+  return listed && (line.split(', ').length >= 7 || /\b(?:may include|investing|expenditures? on)\b/i.test(before))
+}
+
 const wordsOf = (text) => text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
 
 export function countWords(text) {

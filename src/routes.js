@@ -1,5 +1,5 @@
 import { isPlace, isTooBroad } from './broad.js'
-import { catchAll } from './closeness.js'
+import { backgroundReference, catchAll } from './closeness.js'
 
 const MAX_ROUTES = 3
 const HOP_COST = 8
@@ -16,8 +16,9 @@ const EXTRA_ROUTE_SLACK = 12
 /** Combines what is already known about a pair with another mention of it. */
 function strengthen(known, found) {
   if (!known) return found
-  const sameStrength = Boolean(known.isPassing) === Boolean(found.isPassing)
-  const preferFound = sameStrength ? found.cost < known.cost : known.isPassing
+  const strength = link => backgroundReference(link) ? 0 : link.isPassing ? 1 : 2
+  const difference = strength(found) - strength(known)
+  const preferFound = difference ? difference > 0 : found.cost < known.cost
   const closest = preferFound ? found : known
   const isMutual = known.isMutual || known.article !== found.article
   const bonus = isMutual && !known.isMutual ? MUTUAL_BONUS : 0
@@ -51,7 +52,8 @@ export function buildGraph(pages, otherNames = new Map(), descriptions = new Map
 }
 
 /** A one-off aside can support a chosen stop. The final hop needs a closer tie. */
-export const canFinish = (link) => Boolean(link && (link.isMutual || (!link.isPassing && !catchAll(link.before))))
+export const canFinish = link => Boolean(link && !backgroundReference(link) &&
+  (link.isMutual || (!link.isPassing && !catchAll(link.before))))
 
 /** People, companies and works are capitalised mid-sentence; plain words are not. */
 function isNamed({ neighbours }, title) {
