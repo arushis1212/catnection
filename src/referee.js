@@ -1,5 +1,5 @@
 import { checkSense } from './facts.js'
-import { activityProof, classRule, definingUse, eventProof, productProof } from './specifics.js'
+import { activityProof, classRule, definingUse, equipmentProof, eventProof, habitatProof, productProof } from './specifics.js'
 import { catchAll } from './closeness.js'
 import { fieldDefinition, topicalProof, clearerProof, fractionOf, incidentalTrade, roleProof, uncertainSense } from './relationships.js'
 import { whyTooBroad } from './broad.js'
@@ -24,10 +24,10 @@ function titleCharacter(page) {
 
 /** Reads an article once, for everything the referee will want to know about it. */
 function study({ text = '', ...page }) {
-  const { sentences, notes, noteLinks } = readArticle(text)
+  const { sentences, notes, noteLinks, fields } = readArticle(text)
   const prose = sentences.join('\n')
   return {
-    ...page, sentences, notes, noteLinks, fullText: `${prose}\n${notes.join('\n')}`,
+    ...page, sentences, notes, noteLinks, fields, fullText: `${prose}\n${notes.join('\n')}`,
     categories: [...text.matchAll(/^\[\[Category:([^\]|\n]+)/gmi)].map(m => m[1]),
     character: titleCharacter(page), ...namesOf(page, prose),
   }
@@ -62,7 +62,8 @@ const findName = (a, b) => mention(a, b) || mention(b, a)
 const articleTie = (a, b) => findLink(a, b) || findName(a, b)
 const roleTie = (a, b) => roleProof(a, b) || roleProof(b, a)
 const option = page => ({ title: page.title, description: page.description ?? '' })
-const supportedAction = (a, b) => activityProof(a, b) || activityProof(b, a) || eventProof(a, b) || eventProof(b, a)
+const directProof = (a, b) => activityProof(a, b) || eventProof(a, b) || habitatProof(a, b) || equipmentProof(a, b)
+const supportedAction = (a, b) => directProof(a, b) || directProof(b, a)
 
 function finishTie(a, b) {
   const link = sentenceLink(a, b)
@@ -387,6 +388,9 @@ export function createReferee(wiki) {
   // Reuse the same article for spelling help and judging. Starting a round
   // must never depend on a background request succeeding.
   judge.prepare = title => open([title]).catch(() => {})
+  // The route viewer knows which articles to batch. Warming the cache
+  // doesn't award any moves, each one still goes through judge().
+  judge.prepareAll = open
   judge.linksFor = title => opened.get(title)?.links ?? []
   return judge
 }

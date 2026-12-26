@@ -88,8 +88,20 @@ export function activityProof(person, topic) {
 // other article records the date the sport joined that event.
 export function eventProof(event, sport) {
   const prefix = sport.title.toLowerCase() + ' at the '
-  if (!event.links.some(l => l.target.toLowerCase().startsWith(prefix) &&
-      l.label.toLowerCase() === sport.title.toLowerCase())) return null
+  const tournaments = event.links.filter(l => l.target.toLowerCase().startsWith(prefix) &&
+    l.label.toLowerCase() === sport.title.toLowerCase())
+  if (!tournaments.length) return null
+  // Both pages can point to the very same competition, each under the
+  // other's name. Require the event to link its edition too, and the sport
+  // to actually be described as participating.
+  for (const { target } of tournaments) {
+    const edition = target.slice(prefix.length)
+    if (edition !== event.title && !event.links.some(l => l.target === edition || l.label === edition)) continue
+    const link = sport.links.find(l => l.target === target && l.label === edition)
+    if (!link || !word(sport.title).test(link.before) || negative.test(link.before) ||
+        !/\b(?:featured|included|introduced|competed|event|part of)\b/i.test(link.before)) continue
+    return { article: sport.title, before: link.before, label: link.label, after: link.after, relation: 'Participation' }
+  }
   const names = [event.title, ...event.aliases].filter(alias => /^[A-Z][a-zA-Z ]{5,}$/.test(alias))
   for (const line of sport.sentences) {
     if (!line.startsWith(sport.title + ' ') && !/^(?:Men|Women)'s /.test(line)) continue
@@ -98,6 +110,45 @@ export function eventProof(event, sport) {
     const alias = names.find(name => line.slice(start[0].length).startsWith(name + ' '))
     if (alias && /\b(?:18|19|20)\d{2}\b/.test(line) && !negative.test(line)) {
       return sentence(sport, line, { 0: alias, index: start[0].length }, 'Participation')
+    }
+  }
+  return null
+}
+
+// "Wolves live in forests" is a direct statement of habitat. A reference
+// to another animal in the same article, a sighting or a simile isn't.
+export function habitatProof(animal, habitat) {
+  if (!/\b(?:species|genus|mammal|animal|bird|reptile|fish|insect|amphibian)\b/i.test(animal.description) ||
+      !/^[A-Z][a-z]+$/.test(animal.title) || !/^[A-Z][a-z]+(?: [a-z]+)?$/.test(habitat.title)) return null
+  const noun = animal.title
+  const plural = /fe?$/.test(noun) ? noun.replace(/fe?$/, 'ves') :
+    /[^aeiou]y$/.test(noun) ? noun.slice(0, -1) + 'ies' : noun + (/(?:s|x|z|ch|sh)$/.test(noun) ? 'es' : 's')
+  const where = new RegExp('^(?:' + plural + ' (?:live in|inhabit)|(?:The )?' + noun +
+    ' (?:lives in|inhabits)) (?:the |a |an )?(' + habitat.title + 's?)(?=[,.]| or | and |$)', 'i')
+  for (const line of animal.sentences) {
+    const match = where.exec(line)
+    if (match && !negative.test(line)) {
+      return sentence(animal, line, { 0: match[1], index: match[0].length - match[1].length }, 'Habitat')
+    }
+  }
+  return null
+}
+
+// Match a specialised activity to the tools it explicitly requires.
+// The tool must also identify that field in its own introduction.
+export function equipmentProof(activity, tool) {
+  const field = /^[A-Z][a-z-]+ ([a-z]{5,})$/.exec(activity.title)?.[1]
+  if (!field || !/^[A-Z][a-z]{3,}$/.test(tool.title) ||
+      !word(field).test(activity.description) || !word(field).test(activity.sentences[0] ?? '')) return null
+  const area = tool.links.find(l => l.target.toLowerCase() === field && l.label === field &&
+    tool.sentences.slice(0, 3).some(s => s.includes(l.before + l.label + l.after.replace(/…$/, ''))))
+  if (!area) return null
+  const example = new RegExp('\\b' + tool.title.toLowerCase() + 's?(?= for | to |[,.])')
+  for (const line of activity.sentences.slice(0, 5)) {
+    const match = example.exec(line)
+    if (match && !negative.test(line) && /\b(?:requires?|uses?) (?:[a-z]+ )?(?:equipment|tools|instruments), (?:such as|including) /.test(line.slice(0, match.index))) {
+      return { ...sentence(activity, line, match, 'Equipment'),
+        related: { article: tool.title, before: area.before, label: area.label, after: area.after } }
     }
   }
   return null

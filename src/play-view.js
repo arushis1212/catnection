@@ -3,7 +3,7 @@ import { canNudge, nudge } from './nudge.js'
 import { compareLink, recap } from './recap.js'
 import { NO_CLOCK, createClock } from './clock.js'
 import { el } from './dom.js'
-import { MAX_LIVES, MAX_STOPS, addMiss, addStop, arrive, canTakeBack, degreesText, scoreOf, shareText, takeBack } from './game.js'
+import { MAX_LIVES, MAX_STOPS, addMiss, addStop, arrive, canTakeBack, degreesText, lineOf, scoreOf, shareText, takeBack } from './game.js'
 import { drawLine, drawLives } from './line-view.js'
 import { tierFor } from './points.js'
 import { createReferee } from './referee.js'
@@ -163,7 +163,8 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
       ...rescue, button('Share score', () => share(), hasWon),
       ...(comparison ? [button('Share my route', () => share(comparison))] : [])),
       ...(hasWon ? recap(game, location.hash) : []),
-      el('div', { class: 'row small' }, button('Show other routes', onAnswer), button('Play a random one', onNext)))
+      el('div', { class: 'row small' }, button('Show other routes', () => onAnswer(hasWon ? lineOf(game) : undefined)),
+        button('Play a random one', onNext)))
     ui.done.hidden = false
   }
 
@@ -341,7 +342,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   ui.title.textContent = `Get from ${game.from.title} to ${game.to.title}`
   ui.start.addEventListener('click', begin, { signal })
   ui.peace.addEventListener('click', () => onPeace(game), { signal })
-  ui.peek.addEventListener('click', onAnswer, { signal })
+  ui.peek.addEventListener('click', () => onAnswer(), { signal })
   ui.guess.addEventListener('submit', guess, { signal })
   ui.stop.addEventListener('input', () => { ui.choices.hidden = true }, { signal })
   const clearIdeas = attachSuggestions(ui.stop, ui.ideas, {

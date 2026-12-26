@@ -102,3 +102,49 @@ test('a profession corroborates a real instrument mention in a biography', () =>
   assert.ok(score(artist) >= 90)
   assert.ok(score({ ...artist, description: 'Concert organiser' }) <= 45)
 })
+
+test('a recurring detail of a work can earn a bridge even without a hyperlink', () => {
+  const detail = page('Compass')
+  const work = {
+    ...page('The Crossing', [], ['An adventure novel.', 'It follows a sailor.',
+      'She rescues the compass.', 'She navigates by compass.', 'The compass leads her home.']),
+    description: 'Adventure novel',
+  }
+  const leg = { article: work.title, label: 'compass' }
+  const score = (next, proof = leg) => scoreMove(detail, next, proof, 100, null, page('Havana'), { cost: 1 })
+  const result = score(work)
+  assert.ok(result.points >= 90)
+  assert.equal(result.breakdown.reduce((sum, [, value]) => sum + value, 0), result.points)
+  const repeated = [...work.sentences.slice(0, 2), ...Array(4).fill('She rescues the compass.')]
+  assert.ok(score({ ...work, sentences: repeated }).points <= 45)
+  assert.ok(score({ ...work, description: 'A port city' }).points <= 45)
+  assert.ok(score({ ...work, description: 'Canadian film actor' }).points <= 45)
+  assert.ok(score(work, { ...leg, article: 'Library' }).points <= 45)
+})
+
+test('a reciprocal aside between common nouns and a rare subtype do not earn discovery bonuses', () => {
+  const store = page('Market', [], ['A market sells produce.'])
+  const crop = page('Winter pear', [], ['Winter pear is a variety of pear.', 'It is sold at the market.'])
+  const shopper = page('Shopper', [], ['A shopper visits stores.'])
+  const score = (next, proof) => scoreMove(store, next, proof, 10, null, page('Ocean'), { cost: 1 })
+  for (const result of [
+    score(crop, { article: crop.title, label: 'market' }),
+    score(shopper, { article: store.title, label: 'shopper', cost: 3, isPassing: true, isMutual: true }),
+  ]) {
+    assert.ok(result.points < 70)
+    assert.ok(result.breakdown.some(([label]) => label === 'Closely related topics'))
+  }
+})
+
+test('a qualifier on a common name and a geographic shortcut do not earn a pivot bonus', () => {
+  const from = page('Wave', ['Energy'], ['A wave transfers energy.'])
+  const next = page('Sound wave', ['Energy'], ['A sound wave carries a disturbance.'])
+  const place = { ...page('Highlands'), description: 'Mountainous subregion of the north' }
+  const score = target => scoreMove(from, target, { article: target.title, cost: 1 }, 500,
+    page('River'), page('Music'), { cost: 1 })
+  for (const target of [place, next]) {
+    assert.ok(score(target).points < 60)
+    assert.ok(!score(target).breakdown.some(([label]) => /goal|Change of subject/.test(label)))
+  }
+  assert.ok(score({ ...place, description: 'Concert venue in the city' }).points >= 70)
+})

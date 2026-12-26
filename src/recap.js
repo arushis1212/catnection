@@ -4,6 +4,7 @@ import { tierFor } from './points.js'
 import { drawSteps } from './steps-view.js'
 import { examples } from './examples.js'
 import { picks } from './picks.js'
+import { practice } from './practice.js'
 
 const line = game => [game.from.title, ...game.stops.map(s => s.title), game.to.title]
 const MAX_FRAGMENT = 5000
@@ -35,7 +36,7 @@ export function friendRoute(hash, game) {
 
 export function alternative(game) {
   const played = line(game)
-  const others = examples.filter(route => route[0] === played[0] && route.at(-1) === played.at(-1))
+  const others = [...examples, ...practice].filter(route => route[0] === played[0] && route.at(-1) === played.at(-1))
   for (const route of others) {
     const i = route.findIndex(t => !played.includes(t))
     if (i > 0) return { route, i }

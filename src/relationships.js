@@ -4,6 +4,7 @@ import { escapePattern, quote } from './wikitext.js'
 const fractions = ['half', 'third', 'quarter|fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth',
   'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth']
 const base = title => title.replace(/ \([^()]+\)$/, '').toLowerCase()
+const wordInDescription = (name, text) => new RegExp('\\b' + escapePattern(name) + 's?\\b', 'i').test(text)
 const passage = proof => proof.before + proof.label + proof.after
 
 /** A denominator is part of the definition. An edition number or an
@@ -28,6 +29,20 @@ export function incidentalTrade(proof) {
   return sales.test(passage(proof)) && !/\b(?:made from|used (?:to|for)|ingredient|invented|composed of)\b/i.test(passage(proof))
 }
 
+// A field in a title can be literal or figurative. The plot needs to
+// independently identify the subject, e.g. through a character's work.
+function storySubject(source, name) {
+  if (!/\b(?:novel|film|series|biography)\b/i.test(source.description)) return null
+  const concepts = SUBJECTS.find(([field]) => field.exec(name)?.[0] === name)?.[1]
+  if (!concepts) return null
+  for (const line of source.sentences.slice(0, 3)) {
+    const match = concepts.exec(line)
+    if (match && /\b(?:story of|follows|protagonist|centres? on|centers? on|about)\b/i.test(line) &&
+        !/\b(?:not|never|unlike)\b/i.test(line)) return quote(line, match)
+  }
+  return null
+}
+
 // Redirects help with search. An unlinked word still needs the right sense.
 // A qualified title such as a kind of animal or a philosophical concept
 // should not inherit every occurrence of its bare noun.
@@ -41,6 +56,12 @@ export function uncertainSense(source, other, proof) {
   const key = proof.label.toLowerCase()
   const name = base(other.title)
   const plain = key === name || key === name + 's' || key === name + 'es'
+  // The head of a compound may stand for a different concept throughout
+  // an entire article. Repeating it doesn't show the two share a subject.
+  if (plain && base(source.title).endsWith(' ' + name) && source.description && other.description) {
+    const related = topicOverlap(source, other)
+    if (related.shared < 2 && !wordInDescription(name, source.description) && !storySubject(source, name)) return true
+  }
   if (plain && (other.description || other.links.length) && other.title.endsWith(')')) {
     const qualifier = other.title.match(/\(([^()]+)\)$/)?.[1]
     const related = topicOverlap(source, other)
@@ -87,6 +108,27 @@ export function roleProof(subject, system) {
 const TIME_ASIDE = /(?:since|during|around|by|from) (?:the )?(?:time|days|era|reign|age|period) of $/i
 const ROLE = /\b(?:known for|named (?:for|after)|born in|invented|played (?:the |a )?role|used (?:in|to|for|as)|responsible for|designed (?:for|to)|speciali[sz]es in|developed|based on|founded|discovered|composed|depicts|located in|consists of|made (?:of|from))\b/i
 
+// A source may give its common name explicitly, or introduce itself and
+// then refer to itself as "The [category]". Both are clearer than an aside.
+// This only changes which text is shown for an already verified move.
+function openingProof(source, other, proof) {
+  const [lead, second] = source.sentences
+  const name = base(other.title)
+  if (!lead || other.title.endsWith(')') || !/^[a-z]{3,}(?: [a-z]+)?$/.test(name)) return null
+  const prefix = base(source.title)
+  if (!lead.toLowerCase().startsWith(prefix + ' ') && !lead.toLowerCase().startsWith(prefix + ',')) return null
+  const alias = new RegExp('^' + escapePattern(prefix) + ', (?:or simply|also known as|also called) (' + name + '),', 'i').exec(lead)
+  if (alias && prefix.endsWith(' ' + name)) {
+    return { ...proof, article: source.title, ...quote(lead, { 0: alias[1], index: alias[0].length - name.length - 1 }) }
+  }
+  if (second?.startsWith('The ' + name + ' ') && lead.length + second.length <= 300 &&
+      wordInDescription(name, lead) && /\b(?:is|was) (?:an? |the )/.test(lead) &&
+      /^(?:is|was|has|became) /.test(second.slice(name.length + 5))) {
+    return { ...proof, article: source.title, before: lead + ' The ', label: name, after: second.slice(name.length + 4) }
+  }
+  return null
+}
+
 /** Rerank only passages about an already verified subject. Never promote
  * the strength of a link or change what it points at to improve the quote. */
 export function clearerProof(a, b, proof) {
@@ -99,6 +141,31 @@ export function clearerProof(a, b, proof) {
   const original = passage(proof)
   const shortened = original.includes('…')
   const originalLead = source.sentences.slice(0, 3).includes(original)
+  if (!proof.cost && base(source.title).endsWith(' ' + main)) {
+    const story = storySubject(source, main)
+    if (story) return { ...proof, ...story, relation: 'In context' }
+  }
+  const opening = openingProof(source, other, proof) || openingProof(other, source, proof)
+  if (opening) return opening
+  if (!proof.cost && label.toLowerCase() === main && !other.title.endsWith(')')) {
+    const term = new RegExp('\\b' + escapePattern(main) + 's?\\b')
+    const subject = new RegExp('^(?:The )?' + escapePattern(base(source.title)) + ' (?:is|was|has been|can be) (?:studied|measured|used|examined|defined|classified) ', 'i')
+    const line = source.sentences.find(s => subject.test(s) && term.test(s))
+    if (line) return { ...proof, ...quote(line, term.exec(line)) }
+  }
+  // When a common word is only part of a longer linked name, prefer
+  // an independent explanation of what the subject does with it.
+  if (!proof.cost && label === main && source.links.some(link => link.label.startsWith(main + ' '))) {
+    const term = new RegExp('\\b' + escapePattern(main) + '\\b')
+    for (const line of source.sentences) {
+      const match = term.exec(line)
+      if (match && wordInDescription(base(source.title), line) &&
+          /\b(?:used (?:in|for|to)|ability to|known for|essential (?:for|to)|requires?|depends? on)\b/.test(line) &&
+          !/\b(?:not|never)\b/.test(line) && !source.links.some(l => l.label.startsWith(main + ' ') && line.includes(l.label))) {
+        return { ...proof, ...quote(line, match) }
+      }
+    }
+  }
   // A descriptive link label can conceal the obvious noun in the very
   // same sentence. Preserve the link's strength and show the noun.
   if (proof.cost && proof.isPassing && !other.title.endsWith(')') && !shortened &&

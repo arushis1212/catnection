@@ -2,6 +2,7 @@
 // to audit every intended hop independently after a blocked move.
 //
 // node scripts/playtest.mjs [1 2 ...]               (one-based example IDs)
+// node scripts/playtest.mjs --practice [1 2 ...]    (one-based Random route IDs)
 // node scripts/playtest.mjs --plans plans.json      (JSON array of plans)
 // Exact examples: ["A", "B", "C"]. Each title specifies a canonical choice.
 // Custom plan: {"start":"A","goal":"C","steps":[["X",{"guess":"B","choice":"B (film)"}],"C"]}
@@ -11,6 +12,7 @@ import { readFile } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { examples } from '../src/examples.js'
+import { practice } from '../src/practice.js'
 import { addMiss, addStop, arrive, createGame, scoreOf } from '../src/game.js'
 import { createReferee } from '../src/referee.js'
 import { createWiki } from '../src/wiki.js'
@@ -119,9 +121,10 @@ export async function replayGame(plan, wiki) {
 
 async function main(args) {
   const custom = args[0] === '--plans'
-  const plans = custom ? JSON.parse(await readFile(args[1], 'utf8')) : examples
+  const random = args[0] === '--practice'
+  const plans = custom ? JSON.parse(await readFile(args[1], 'utf8')) : random ? practice : examples
   if (!Array.isArray(plans) || !plans.length) throw new Error('Expected a nonempty array of games.')
-  const selected = args.slice(custom ? 2 : 0).map(Number)
+  const selected = args.slice(custom ? 2 : random ? 1 : 0).map(Number)
   if (selected.some(id => !Number.isInteger(id) || !plans[id - 1])) throw new Error('Invalid one-based game ID.')
   const wiki = playtestWiki()
   const counts = { won: 0, lost: 0, abandoned: 0, error: 0, mismatches: 0 }

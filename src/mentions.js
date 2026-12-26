@@ -95,6 +95,8 @@ function definingMention(article, names) {
   for (const note of article.notes) {
     const label = /^(?:Colou?rs?|Species|Genres?|Materials?|Occupations?|Types?|Industry|Medium|Ingredients?|Office): /i.exec(note)
     if (!label) continue
+    // A later template may describe a recording, award or another work.
+    if (article.fields && !article.fields.has(article.original?.get(note) ?? note)) continue
     const match = word.exec(note.slice(label[0].length))
     if (match) return quote(article.original?.get(note) ?? note, { 0: match[0], index: label[0].length + match.index })
   }
@@ -344,6 +346,12 @@ export function findStrongMention(source, other, related = false) {
   const { title, names, everydayNames } = other
   const article = independentText(source, other, true)
   const all = [...names, ...everydayNames]
+  // These nouns describe almost any object or recipe. A bare plural
+  // cannot identify a specific material, ingredient or component.
+  if (/^(?:Material|Ingredient|Component|Object|Item|Product|Part)$/.test(title) &&
+      !source.title.toLowerCase().endsWith(' ' + title.toLowerCase())) {
+    return definingMention(article, [title.toLowerCase()])
+  }
   const definition = definingMention(article, all) ?? descriptionMention(article, other, true)
   if (definition) return definition
   const name = title.replace(/\s*\([^()]*\)$/, '')

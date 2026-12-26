@@ -1,11 +1,11 @@
 import { preloadMoods } from './art.js'
-import { dayNumber, pairForDay, randomPair } from './daily.js'
+import { dayNumber, pairForDay } from './daily.js'
 import { el } from './dom.js'
 import { createGame, lineOf, scoreOf } from './game.js'
 import { alignPosts, drawLine, letMousePull } from './line-view.js'
 import { layTable, playGame } from './play-view.js'
 import { showRoutes } from './routes-view.js'
-import { currentStreak, dailyUpdate, keepGoing, loadDaily, loadPeaceful, loadStats, recentWins, recordWin, saveDaily, savePeaceful } from './store.js'
+import { currentStreak, dailyUpdate, keepGoing, loadDaily, loadPeaceful, loadStats, randomPair, recentWins, recordWin, saveDaily, savePeaceful } from './store.js'
 import { button, clearLives, clearBoard, markTab, say, ui } from './ui.js'
 import { count, startCounting } from './visits.js'
 import { createWiki } from './wiki.js'
@@ -128,7 +128,7 @@ function openDaily() {
       },
       endNote: ended => dailyRecord(day, ended),
       onPeace: (line) => playInPeace(line, 'daily'),
-      onAnswer: () => go(addressFor(from, to)),
+      onAnswer: played => go(addressFor(from, to), { played }),
       onNext: () => openRandom(),
     })
     // Local dates account for both 23- and 25-hour days. Focus and pageshow
@@ -168,7 +168,7 @@ function openGame(from, to, { kind, tab, sprint }) {
       onChange: () => true,
       onPeace: (line) => playInPeace(line, tab),
       endNote: () => 'Share it to challenge someone with the same pair.',
-      onAnswer: () => go(addressFor(...pair)),
+      onAnswer: played => go(addressFor(...pair), { played }),
       onNext: () => openRandom(),
     })
   }, (error) => offerRetry(error, () => openGame(from, to, { kind, tab, sprint })))
@@ -191,7 +191,7 @@ function openPeace(from, to, { tab }) {
         return true
       },
       endNote: () => 'Send it to a friend and see if they can do it in fewer.',
-      onAnswer: () => go(addressFor(...pair)),
+      onAnswer: played => go(addressFor(...pair), { played }),
       onNext: () => openRandom('peace'),
     })
     // The same line may have moved on in another tab, and this one should not save over it.
@@ -212,14 +212,16 @@ function openPeace(from, to, { tab }) {
 
 /** `mode` is "play" for the usual game with a timer, or "peace". */
 function openRandom(mode = 'play') {
-  const [from, to] = randomPair(ui.title.dataset.from)
-  ui.title.dataset.from = from
+  const [from, to] = randomPair()
   go(addressFor(from, to, mode), { kind: 'random', tab: 'random' })
 }
 
 function openRoutes(from, to) {
   const wiki = leave('custom')
-  view = showRoutes(wiki, from, to, { onPlay: () => go(addressFor(from, to, 'play'), { kind: 'own-pair' }) })
+  view = showRoutes(wiki, from, to, {
+    played: history.state?.played,
+    onPlay: () => go(addressFor(from, to, 'play'), { kind: 'own-pair' }),
+  })
 }
 
 function openCustom() {

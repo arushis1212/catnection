@@ -1,9 +1,11 @@
 import { inPeace, isGame, lineOf } from './game.js'
+import { PRACTICE_PAIRS } from './daily.js'
 
 const GAME_KEY = 'catnection:daily'
 const STATS_KEY = 'catnection:stats'
 const WEEK_KEY = 'catnection:week'
 const PEACE_KEY = 'catnection:peace'
+const PRACTICE_KEY = 'catnection:practice'
 const MAX_PEACEFUL = 10
 const NO_STATS = { streak: 0, lastWin: 0, best: 0 }
 
@@ -29,6 +31,23 @@ function write(key, value) {
     console.warn('Could not save progress', error)
     unsaved.set(key, value)
   }
+}
+
+/** Both modes draw uniformly from the unseen practice pairs. Only their
+ * numeric catalogue positions are stored, never titles or guesses. */
+export function randomPair(random = Math.random) {
+  const ids = PRACTICE_PAIRS.map((_, id) => id)
+  const saved = read(PRACTICE_KEY)
+  const seen = new Set(Array.isArray(saved) ? saved.filter(id => Number.isInteger(id) && id >= 0 && id < ids.length) : [])
+  let available = ids.filter(id => !seen.has(id))
+  if (!available.length) {
+    const last = [...seen].at(-1)
+    seen.clear()
+    available = ids.filter(id => id !== last || ids.length === 1)
+  }
+  const next = available[Math.floor(random() * available.length)]
+  write(PRACTICE_KEY, [...seen, next])
+  return PRACTICE_PAIRS[next]
 }
 
 export function loadDaily(day, saved = read(GAME_KEY)) {

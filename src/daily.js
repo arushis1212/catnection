@@ -1,4 +1,5 @@
 import { examples } from './examples.js'
+import { practice } from './practice.js'
 
 const FIRST_DAY = Date.UTC(2026, 11, 24)
 const DAY_MS = 86_400_000
@@ -27,7 +28,13 @@ export const dayNumber = (now = new Date()) =>
 
 export const pairForDay = (day) => PAIRS[(((day - 1) % PAIRS.length) + PAIRS.length) % PAIRS.length]
 
-export function randomPair(except) {
-  const others = PAIRS.filter(([from]) => from !== except)
-  return others[Math.floor(Math.random() * others.length)]
-}
+// Keep practice separate from the calendar, even if a route is later
+// promoted to the daily rotation or supplied in the other direction.
+const pairKey = ([from, to]) => [from, to].sort().join('|')
+const reserved = new Set(PAIRS.map(pairKey))
+export const PRACTICE_PAIRS = practice.map(route => [route[0], route.at(-1)]).filter(pair => {
+  const key = pairKey(pair)
+  if (reserved.has(key)) return false
+  reserved.add(key)
+  return true
+})

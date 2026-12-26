@@ -162,6 +162,16 @@ function withLabel(label, note) {
 
 /** Splits a fact box, table, caption or list into readable pieces. What comes first is only its type or file name. */
 function notesIn(block, { hasLabels }) {
+  // Embedded players and recordings bring their own metadata. For
+  // example the type of a voice clip isn't a person's occupation.
+  if (hasLabels && /\{\{/.test(block)) {
+    const nested = separateBlocks(block, '{{', '}}')
+    for (const child of nested.inside) {
+      if (/^\s*(?:listen|audio|video|external media|infobox)\b/i.test(child)) {
+        block = block.replace('{{' + child + '}}', '')
+      }
+    }
+  }
   const pieces = block.split(/\{\{[^{}|\n]*|\}\}|\|\||!!|\||\n\s*!?/).slice(1).map((piece) => piece.replace(/^[\s*#:;-]+/, ''))
   let label = ''
   return pieces.flatMap((piece) => {
@@ -299,6 +309,7 @@ export function readArticle(wikitext) {
   return {
     sentences: passages.filter((p) => !p.isListItem).map(({ sentence }) => tidy(sentence).trim()),
     notes: notes.map((note) => tidy(note).trim()),
+    fields: new Set([...fields].map(row => tidy(row).trim())),
     noteLinks: notes.flatMap((sentence) => {
       const links = linksInSentence({ sentence }, new Map())
       if (fields.has(sentence)) {

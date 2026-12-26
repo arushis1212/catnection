@@ -7,7 +7,7 @@ Surprising connections, a standout move and a short route can all boost your sco
 
 ## How it works
 
-- Everyone gets the same pair each day. You can also play a random pair, or make your own and share the link.
+- Everyone gets the same pair each day. Random draws from a separate set of 60 playtested pairs. It avoids repeats until you've seen them all, even across reloads when browser storage is available. You can also make your own pair and share the link.
 - Share a score without spoilers, or share your route to compare after a friend wins. The comparison link contains the article titles.
 - Direct Wikidata statements can confirm a relationship. A browser with an available on-device language model can flag a possible word mix-up for a free retry. It cannot approve a move or supply evidence.
 - The referee checks links, names, defining traits and articles that explain how both subjects relate. It uses the current article’s link labels and context to choose between meanings. Recurring dialogue on the matching Wikiquote page can support an intermediate stop.
@@ -16,6 +16,7 @@ Surprising connections, a standout move and a short route can all boost your sco
 - You get three kittens and 45 seconds per photo. Only the optional sprint limits you to five photos. A wrong guess sends a kitten to sleep. Trying the same article again at that stop costs nothing, even under another name.
 - Or play in peace, with no timer, no photo limit and no way to lose. You can also carry on in peace after losing.
 - Outside sprint mode, “Stuck?” can give a clue from the current article after a miss or three stops. The clue leaves the clock, lives and score alone.
+- “Show other routes” first checks known routes against current Wikipedia articles and the same referee used in play. If a route stops working, the game can search for new ones. “Look for others” starts a wider search.
 
 ## Scoring and suggestions
 
@@ -30,6 +31,7 @@ There is nothing to install or build.
 - `node scripts/replay.mjs` checks the sample games against live Wikimedia data. Add route numbers to check a subset, e.g. `node scripts/replay.mjs 3 17`. Each JSON line reports one move, continuing from the intended title even if a previous move failed. In `scripts/routes.json`, K means keep, P means review the explanation, A means recover a missed link, R means reject the original evidence and C means check which meaning was intended. Review replacement evidence by hand. The examples used for post-game reveals never enter the referee.
 - `node scripts/playtest.mjs` plays complete example routes through the actual game state. Add one-based route IDs to run a subset. It checks the route as well as the win, counts spent lives and distinguishes running out of planned guesses from a loss. It makes rate-limited live requests without simulating typing time. Use `--plans path/to/plans.json` for custom routes with retries and explicit choices. See the top of the script for the format.
 - `node scripts/playtest.mjs --plans scripts/recovery.json` checks seven previously unfinished pairs. These routes are test inputs only. A different route or an earlier automatic finish is reported for review.
+- `node scripts/playtest.mjs --practice` checks each Random route. All have at most five intermediate photos. Append new routes to `src/practice.js` so the browser's saved numeric positions stay valid.
 
 Everything pushed to `main` goes live on Vercel by itself. Uploading the files to Vercel by hand also works, but leaves out its visitor counter.
 

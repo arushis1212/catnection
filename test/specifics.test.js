@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createGame } from '../src/game.js'
-import { findMention, namesOf } from '../src/mentions.js'
+import { findMention, findStrongMention, namesOf } from '../src/mentions.js'
 import { createReferee } from '../src/referee.js'
-import { activityProof, classRule, definingUse, eventProof, productProof } from '../src/specifics.js'
+import { activityProof, classRule, definingUse, equipmentProof, eventProof, habitatProof, productProof } from '../src/specifics.js'
 import { scoreMove } from '../src/points.js'
-import { clearerProof } from '../src/relationships.js'
+import { clearerProof, uncertainSense } from '../src/relationships.js'
 import { extractLinks, readArticle } from '../src/wikitext.js'
 
 function page(title, text, description = '', aliases = []) {
   const brief = { title, description, aliases }
   const body = readArticle(text)
-  const fullText = body.sentences.join('\n')
+  const prose = body.sentences.join('\n')
+  const fullText = [prose, ...body.notes].join('\n')
   return { ...brief, ...body, fullText, text, links: extractLinks(text), categories: [],
-    ...namesOf(brief, fullText), card: { views: 40 } }
+    ...namesOf(brief, prose), card: { views: 40 } }
 }
 const goal = page('Destination', 'A faraway place.')
 function judge(...pages) {
@@ -59,6 +60,65 @@ test('a competition needs both an event link and dated participation', () => {
   assert.equal(eventProof(games, page('Bowling', 'Bowling was added to the World Games later.')), null)
   assert.equal(eventProof(games, page('Bowling', 'Hockey was added to the World Games in 1990.')), null)
   assert.equal(eventProof(page('World Games', 'Many sports.'), bowling), null)
+})
+
+test('two links to the same tournament can establish participation, a comparison cannot', () => {
+  const games = page('World Games', 'The [[Summer Games]] feature [[Archery at the Summer Games|archery]].')
+  const sport = page('Archery', 'Archery was included in the [[Archery at the Summer Games|Summer Games]].')
+  assert.equal(eventProof(games, sport).label, 'Summer Games')
+  assert.equal(eventProof(games, page('Archery', 'Archery was never included in the [[Archery at the Summer Games|Summer Games]].')), null)
+  assert.equal(eventProof(games, page('Archery', 'Archery was included in the [[Summer Games]].')), null)
+})
+
+test('habitat requires the animal as subject and a direct statement of where it lives', () => {
+  const sea = page('Ocean', 'A body of water.')
+  const animal = line => page('Whale', line, 'Marine mammal')
+  assert.equal(habitatProof(animal('Whales live in oceans.'), sea).label, 'oceans')
+  assert.equal(habitatProof(animal('Fish live in oceans.'), sea), null)
+  assert.equal(habitatProof(animal('Whales once visited an ocean.'), sea), null)
+  assert.equal(habitatProof(animal('Whales live in ocean parks.'), sea), null)
+})
+
+test('an equipment example needs the tool and field corroborated in their introductions', () => {
+  const sport = page('Ice climbing', 'Ice climbing is a form of climbing. It requires equipment, including ropes for safety.', 'Climbing discipline')
+  const rope = page('Rope', 'A common tool in [[Climbing|climbing]].')
+  assert.equal(equipmentProof(sport, rope).related.label, 'climbing')
+  assert.equal(equipmentProof(sport, page('Rope', 'A common tool.')), null)
+  assert.equal(equipmentProof({ ...sport, sentences: [sport.sentences[0], 'Most teams own ropes for safety.'] }, rope), null)
+})
+
+test('a nested media type and a secondary infobox cannot define the main subject', () => {
+  const song = page('Song', 'A song is sung. Another song follows.')
+  const actor = page('An Artist', '{{Infobox person|module={{Listen|title={{big|Clip}}|type=song}}}}\nA painter.\n==Awards==\n{{Infobox event|type=song}}')
+  assert.equal(findStrongMention(actor, song), null)
+  assert.equal(findStrongMention(page('New Work', '{{Infobox work|type=song}}'), song).label, 'song')
+})
+
+test('repeated generic ingredients and homonyms alone cannot carry a connection', () => {
+  const part = page('Component', 'A component has a role. Another component.')
+  assert.equal(findStrongMention(page('Engine', 'An engine is made of components. Components wear out. Replace those components.'), part), null)
+  const flower = page('Rose', 'A flowering shrub.', 'Plant genus')
+  const tool = page('Compass rose', 'Many roses mark directions.', 'Map symbol')
+  const proof = { before: 'Many ', label: 'roses', after: ' mark directions.' }
+  assert.equal(uncertainSense(tool, flower, proof), true)
+  assert.equal(uncertainSense(tool, flower, { ...proof, cost: 1 }), false)
+  const subject = page('Astronomy', 'The study of the universe.', 'A science')
+  const book = page('My Astronomy (novel)', 'My Astronomy is a novel. It was first published in May. It follows a young astronomer.', 'Novel')
+  const title = { before: 'A draft was called ', label: 'Astronomy', after: '.' }
+  assert.equal(uncertainSense(book, subject, title), false)
+  assert.equal(clearerProof(book, subject, { ...title, article: book.title }).label, 'astronomer')
+  assert.equal(uncertainSense({ ...book, sentences: book.sentences.slice(0, 2) }, subject, title), true)
+})
+
+test('when a category is explicit in the lead it can explain an already verified link', () => {
+  const category = page('Book', 'Books include a title called Wave.')
+  const title = page('Wave', 'Wave is a book by a sailor. The book was based on his voyages.')
+  const proof = { article: 'Book', before: 'Books include a title called ', label: 'Wave', after: '.', cost: 2 }
+  const revised = clearerProof(category, title, proof)
+  assert.equal(revised.article, 'Wave')
+  assert.equal(revised.before + revised.label + revised.after, title.text)
+  assert.equal(revised.cost, proof.cost)
+  assert.equal(clearerProof(category, title, null), null)
 })
 
 test('a listed product class supports a shop stop but cannot finish or imply a specific retailer', async () => {
