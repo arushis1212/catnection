@@ -3,7 +3,7 @@ import test from 'node:test'
 import { createGame } from '../src/game.js'
 import { findMention, findStrongMention, namesOf } from '../src/mentions.js'
 import { createReferee } from '../src/referee.js'
-import { activityProof, classRule, definingUse, equipmentProof, eventProof, habitatProof, productProof } from '../src/specifics.js'
+import { activityProof, classRule, definingUse, equipmentProof, eventProof, gameplayProof, habitatProof, productProof } from '../src/specifics.js'
 import { scoreMove } from '../src/points.js'
 import { clearerProof, uncertainSense } from '../src/relationships.js'
 import { extractLinks, readArticle } from '../src/wikitext.js'
@@ -17,6 +17,31 @@ function page(title, text, description = '', aliases = []) {
     ...namesOf(brief, prose), card: { views: 40 } }
 }
 const goal = page('Destination', 'A faraway place.')
+
+test('objects and locations with explicit roles in gameplay count as stops, not automatic wins', async () => {
+  const work = page('Treasure Lane', 'Items such as coins and paintings can be donated to the town museum. ' +
+    'A curator works at the town museum.', 'Adventure video game')
+  const art = page('Painting', 'A painting is an image. A painting may use oils.')
+  const hall = page('Museum', 'A museum displays objects. A museum is a building.')
+  for (const [object, label] of [[art, 'paintings'], [hall, 'museum']]) {
+    assert.equal(gameplayProof(work, object).label, label)
+    const judge = createReferee({
+      lookup: async title => ({ title, isExact: true }), sharedSources: async () => [],
+      fetchPages: async titles => titles.map(title => [work, object, goal].find(p => p.title === title)),
+    })
+    for (const [a, b] of [[work, object], [object, work]]) {
+      assert.equal((await judge(createGame(a, goal), b.title)).kind, 'stop')
+      assert.notEqual((await judge(createGame(a, b), b.title)).kind, 'arrival')
+    }
+  }
+  const check = line => gameplayProof(page('Treasure Lane', line, 'Adventure video game'), art)
+  assert.equal(check('Players can collect paintings in the gallery.').label, 'paintings')
+  for (const line of ['Players cannot collect paintings.', 'Players can collect painting supplies.',
+    'The artist showed paintings at a launch event.', 'Players can collect coins, unlike paintings.',
+    'The exhibition includes paintings of the game.', 'Items such as paintings cannot be donated.']) {
+    assert.equal(check(line), null)
+  }
+})
 
 test('cite an independent explanation over a borrowed word or a bystander’s interests', () => {
   for (const [from, to, text, before, label, after, better] of [

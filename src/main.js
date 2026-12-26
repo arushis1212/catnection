@@ -165,7 +165,7 @@ function openGame(from, to, { kind, tab, sprint }) {
       view?.stop()
       view = playGame(wiki, isSprint ? { ...game, sprint: true } : game, {
         label, target,
-        welcome: target ? `Can you beat ${target}?` : isSprint ? 'Five-photo sprint' : 'Ready?',
+        welcome: target ? `Can you beat ${target}?` : isSprint ? 'Ready to sprint?' : 'Ready?',
         url: addressFor(...pair, 'play'),
         onStep: (step) => count(`/${kind}/${step}`),
         onChange: () => true,

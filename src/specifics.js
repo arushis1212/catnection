@@ -12,6 +12,28 @@ const ownTitle = page => page.title.replace(/ \([^()]+\)$/, '')
 const pluralOf = noun => /fe?$/.test(noun) ? noun.replace(/fe?$/, 'ves') :
   /[^aeiou]y$/.test(noun) ? noun.slice(0, -1) + 'ies' : noun + (/(?:s|x|z|ch|sh)$/.test(noun) ? 'es' : 's')
 
+// A collectible or a place the player uses may appear only once. Require
+// an in-game action on the noun itself, not a review or a launch event.
+export function gameplayProof(work, subject) {
+  const noun = subject.title.toLowerCase()
+  if (!/\bvideo game\b/i.test(work.description) || !/^[a-z]{4,}$/.test(noun) ||
+      !subject.everydayNames.includes(noun)) return null
+  const term = new RegExp('\\b(?:' + noun + '|' + pluralOf(noun) + ')(?=[,.;]| (?:in|to|at|from|and|or|can|may|are|is) |$)')
+  for (const line of work.sentences) {
+    const match = term.exec(line)
+    if (!match || negative.test(line) || /\b(?:cannot|real-world|charity|fundraiser|exhibition)\b/i.test(line)) continue
+    const before = line.slice(0, match.index)
+    const after = line.slice(match.index + match[0].length)
+    const action = /\bplayers? (?:can |may |must )?(?:collect|trade|craft|catch|build|visit|donate)(?:s)? (?:an? |the |their )?$/i.test(before)
+    const item = /\bitems? (?:such as|including) [\w, -]{0,55}$/i.test(before) &&
+      /^ (?:can|may) be (?:collected|traded|crafted|donated|sold)\b/i.test(after)
+    const place = /\bitems?\b.*\b(?:donated|sold|taken) to the (?:[a-z]+ )?$/i.test(before) &&
+      work.sentences.some(other => other !== line && word(noun).test(other) && !negative.test(other))
+    if (action || item || place) return sentence(work, line, match, 'Gameplay')
+  }
+  return null
+}
+
 // A size alone might refer to a workplace, a league, or support staff.
 // Require the sport classification and a matching number of participants.
 export function teamSize(activity, category) {

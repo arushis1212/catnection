@@ -1,4 +1,7 @@
 import { practice } from './practice.js'
+import { examples } from './examples.js'
+import { isTooBroad } from './broad.js'
+import { MAX_STOPS } from './game.js'
 
 const FIRST_DAY = Date.UTC(2026, 11, 24)
 const DAY_MS = 86_400_000
@@ -47,3 +50,15 @@ export const PRACTICE_PAIRS = practice.map(route => [route[0], route.at(-1)]).fi
   reserved.add(key)
   return true
 })
+
+// Keep only the length. The referee never sees a route or adjusts the
+// challenge mid-round. Order matters because the finish test is stricter.
+const limits = new Map()
+for (const line of [...examples, ...practice]) {
+  const size = line.length - 2
+  if (size < 1 || size > MAX_STOPS || new Set(line).size !== line.length || line.slice(1, -1).some(isTooBroad)) continue
+  const key = line[0] + '|' + line.at(-1)
+  limits.set(key, Math.max(3, Math.min(size, limits.get(key) ?? MAX_STOPS)))
+}
+
+export const photoLimitFor = (from, to) => limits.get(from + '|' + to) ?? 4

@@ -108,22 +108,22 @@
       <div id="lives" role="img" aria-label="3 of 3 kittens still awake"><img src="art/kitten-cream-awake.webp" width="251" height="340" class="kitten awake" alt=""><img src="art/kitten-ginger-awake.webp" width="247" height="340" class="kitten awake" alt=""><img src="art/kitten-grey-awake.webp" width="255" height="340" class="kitten awake" alt=""></div>
     </div>
     <div class="panel">
-      <div id="clock" hidden><div class="track"><img src="art/sun.webp" width="357" height="360" alt=""></div><span id="seconds" role="timer" aria-label="Seconds left"></span><span id="hurry" class="unseen" role="status"></span></div>
+      <div id="clock" hidden><span id="remaining" hidden></span><div class="track"><img src="art/sun.webp" width="357" height="360" alt=""></div><span id="seconds" role="timer" aria-label="Seconds left"></span><span id="hurry" class="unseen" role="status"></span></div>
       <div id="ready">
         <h2 id="welcome">Ready?</h2>
-        <p>45 seconds per photo. Three kittens. Follow your ideas as far as they take you.</p>
+        <p id="terms">45 seconds per photo. Three kittens.</p>
         <div class="row">
           <button type="button" class="go" id="start" disabled>Start</button>
           <button type="button" class="go calm" id="peace" aria-describedby="calm" disabled>Play in peace</button>
         </div>
         <p id="calm">Peace mode has no timer or streaks.</p>
-        <button type="button" id="sprint" disabled>Try the five-photo sprint</button>
+        <button type="button" id="sprint" disabled>Sprint without clues or retakes</button>
         <noscript><p>Catnection needs JavaScript to play.</p></noscript>
       </div>
       <form id="guess" autocomplete="off" hidden>
         <label for="stop" id="ask"></label>
         <div class="row">
-          <input id="stop" maxlength="100" role="combobox" aria-autocomplete="list" aria-controls="ideas" aria-expanded="false" required enterkeyhint="go" autocapitalize="off">
+          <input id="stop" maxlength="100" role="combobox" aria-describedby="remaining" aria-autocomplete="list" aria-controls="ideas" aria-expanded="false" required enterkeyhint="go" autocapitalize="off">
           <button type="submit" class="go">Peg it</button>
         </div>
         <div id="ideas" role="listbox" aria-label="Article spellings" hidden></div>
@@ -150,7 +150,7 @@
       <p>Name something connected to the first photo, then something connected to that. When your stop has a strong Wikipedia connection to the last photo, you win automatically.</p>
       <p><b>Surprise yourself.</b> An unexpected link can earn more than an obvious one. Get there in five photos or fewer for a bonus.</p>
       <p><b>No countries, states, big cities or dates.</b> They connect to everything, which is boring.</p>
-      <p>Take as many photos as you like, or try a five-photo sprint. A miss, an undo or a timeout costs one kitten. Unclear guesses get another try.</p>
+      <p><b>Three to five photos.</b> Only the photos you add count. Your last one has to connect both sides. If it falls short, a kitten nods off and you can try again while you have kittens left. A miss, an undo or a timeout costs one kitten. Unclear guesses get another try. In a sprint, you get one shot at the final photo.</p>
       <p><b>Want it calmer?</b> Play in peace: there’s no timer and no way to lose, so you can keep going until the two things connect.</p>
     </div>
     <section class="panel" id="questions">
@@ -164,7 +164,7 @@
         <p>Try adding “movie”, “book” or “song” to a title. When several versions fit, you can pick one.</p>
         <p>If Wikipedia fails to answer, a meaning is unclear or we ask for confirmation with less than five seconds left, the clock goes back to five seconds. You get that extra time once per countdown.</p></details>
       <details><summary>Can I get a hint?</summary>
-        <p>After a miss, a timeout or three photos, tap Stuck? for a fill-in-the-blank clue when the current article has a good one. On your last kitten or after five photos, Daily and Random also offer a question to help you work backwards from the goal. Clues are free. The clock keeps running. Sprints have no clues.</p></details>
+        <p>After a miss, a timeout or three photos, tap Stuck? for a fill-in-the-blank clue when the current article has a good one. On your last kitten or final photo, Daily and Random also offer a question to help you work backwards from the goal. Clues are free. The clock keeps running. Sprints have no clues.</p></details>
       <details><summary>What’s the cat’s pick?</summary>
         <p>Each daily pair has a handpicked stop with a story behind it. Win to see whether you found it. If you took a different route, try guessing it from the two photos on either side. Your score stays the same.</p></details>
       <details><summary>What counts as a connection?</summary>

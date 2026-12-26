@@ -15,10 +15,21 @@ export const lineOf = (game) => game.stops.map((s) => s.title).join('|')
  */
 export const inPeace = (game) => ({ ...game, isPeaceful: true, lives: MAX_LIVES, status: 'playing', startedAs: lineOf(game) })
 
+// Old saves keep the rules they started with. Only new timed rounds
+// store a photo limit. A transfer to peace always removes that limit.
+export function photosLeft(game) {
+  if (game.isPeaceful) return Infinity
+  const limit = game.photoLimit ?? (game.sprint ? MAX_STOPS : Infinity)
+  return Math.max(0, limit - game.stops.length)
+}
+
 /** Adds an accepted stop. `arrival` is the sentence tying it to the destination, if any. */
 export function addStop(game, stop, arrival = null) {
+  // The last slot asks for BOTH links. Leave the line where it was so
+  // a near miss can be retried, including after reloading a daily game.
+  if (!arrival && !game.sprint && photosLeft(game) === 1) return addMiss(game, stop.title)
   const stops = [...game.stops, stop]
-  const isFull = game.sprint && !game.isPeaceful && stops.length >= MAX_STOPS
+  const isFull = photosLeft(game) <= 1
   const status = arrival ? 'won' : isFull ? 'lost' : 'playing'
   return { ...game, stops, arrival, status, missedTitles: [], missedHere: false }
 }
@@ -76,6 +87,7 @@ export function shareText(game, label, url) {
     challenge.searchParams.set('sprint', '1')
     url = challenge.href
   }
+  if (game.photoLimit && !game.isPeaceful) label += ` · ${game.photoLimit} photos`
   const squares = game.stops.map((s) => tierFor(s.points).square).join('')
   const result = game.status === 'won'
     ? `${scoreOf(game)} points in ${degreesText(game.stops.length + 1)}`
@@ -88,6 +100,8 @@ export function shareText(game, label, url) {
 export function isGame(value) {
   const isCard = (card) => typeof card?.title === 'string'
   return isCard(value?.from) && isCard(value?.to) && Array.isArray(value.stops)
+    && (value.photoLimit === undefined || (Number.isInteger(value.photoLimit) && value.photoLimit >= 3 &&
+      value.photoLimit <= MAX_STOPS && (value.isPeaceful || value.status !== 'playing' || value.stops.length < value.photoLimit)))
     && (value.missedHere === undefined || typeof value.missedHere === 'boolean')
     && (value.missedTitles === undefined || Array.isArray(value.missedTitles) && value.missedTitles.every(t => typeof t === 'string'))
     && value.stops.every((s) => isCard(s) && Number.isFinite(s.points) && typeof s.leg?.label === 'string')

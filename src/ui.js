@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id)
 
 export const ui = Object.fromEntries([
   'daily', 'random', 'custom', 'lives', 'mascot', 'ready', 'start', 'peace', 'clock', 'seconds', 'hurry', 'title', 'tag', 'line', 'guess', 'ask', 'stop', 'ideas', 'say', 'tools', 'undo', 'peek',
-  'choices', 'welcome', 'sprint', 'done', 'steps', 'pair', 'from', 'to', 'rules',
+  'choices', 'welcome', 'terms', 'remaining', 'sprint', 'done', 'steps', 'pair', 'from', 'to', 'rules',
 ].map((id) => [id, $(id)]))
 ui.peg = ui.guess.querySelector('button')
 

@@ -10,7 +10,7 @@
 - To finish, look for a defining trait, a direct fact such as a birthplace or creator, a link in the opening sentences, repeated discussion or links in both directions. A passing mention or a third article alone can only support an intermediate stop.
 - Each stop is worth 10 to 100 points. Distinctive bridges earn more than obvious links. A win combines 70% of the average with 30% of the best stop and a five-point bonus for up to five photos, capped at 100. A direct win earns 10.
 - Countries, US states, big cities and dates are refused, because they connect to everything.
-- Players get 45 seconds a photo and three kittens as lives. Only the optional sprint limits play to five photos. A wrong guess or running out of time sends a kitten to sleep.
+- Players get 45 seconds a photo and three kittens as lives. Timed games allow three to five intermediate photos depending on the pair. A miss or timeout costs one kitten. In regular play the last photo can be retried while kittens remain. Sprints skip clues and end if a valid final photo falls short.
 - Peace mode has no timer, no photo limit and no way to lose, so players can keep going until the two things connect. A lost game can be carried on in peace mode. It does not count toward the daily streak.
 - Suggestions compare spelling with Wikipedia titles and links in the current article. Each daily win reveals a handpicked connection and its story. The featured answer carries no extra points.
 - Players can also play a random pair, make their own pair, or send someone a pair as a challenge.

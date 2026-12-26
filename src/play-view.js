@@ -1,9 +1,10 @@
 import { attachSuggestions } from './suggestions.js'
 import { canNudge, goalPrompt, nudge } from './nudge.js'
 import { compareLink, recap } from './recap.js'
+import { photoLimitFor } from './daily.js'
 import { NO_CLOCK, createClock, needsRetryTime } from './clock.js'
 import { el } from './dom.js'
-import { MAX_LIVES, MAX_STOPS, addMiss, addStop, arrive, canTakeBack, degreesText, lineOf, rematchResult, scoreOf, shareText, takeBack } from './game.js'
+import { MAX_LIVES, addMiss, addStop, arrive, canTakeBack, degreesText, lineOf, photosLeft, rematchResult, scoreOf, shareText, takeBack } from './game.js'
 import { drawLine, drawLives } from './line-view.js'
 import { tierFor } from './points.js'
 import { createReferee } from './referee.js'
@@ -26,8 +27,9 @@ const REFUSALS = {
 const photos = (n) => `${n} ${n === 1 ? 'photo' : 'photos'}`
 
 /** What is left in a timed game, or how far a peaceful one has come. */
-function progress(label, { isPeaceful, stops, sprint }) {
-  if (sprint && !isPeaceful) return `${label} · Sprint · ${photos(MAX_STOPS - stops.length)} left`
+function progress(label, game) {
+  const { isPeaceful, stops, sprint } = game
+  if (Number.isFinite(photosLeft(game))) return sprint ? label + ' · Sprint' : label
   if (!isPeaceful && !stops.length) return label
   return stops.length ? `${label}. ${photos(stops.length)} and counting.` : `${label}. No timer, no rush.`
 }
@@ -44,7 +46,8 @@ export function layTable(label, isPeaceful = false) {
   ui.tag.textContent = progress(label, { isPeaceful, stops: [] })
   ui.welcome.textContent = 'Ready?'
   ui.sprint.hidden = false
-  ui.sprint.textContent = 'Try the five-photo sprint'
+  ui.terms.textContent = '45 seconds per photo. Three kittens.'
+  ui.sprint.textContent = 'Sprint without clues or retakes'
   ui.start.textContent = 'Start'
   ui.sprint.disabled = true
   ui.start.disabled = true
@@ -61,7 +64,8 @@ export function layTable(label, isPeaceful = false) {
  * offer when it is over. A peaceful game has no clock, so it needs no Start either.
  */
 export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isResumed = false, onChange, onStep, onPeace, endNote, onAnswer, onNext, onRematch, target = 0 }) {
-  let game = firstGame
+  let game = isResumed || firstGame.isPeaceful ? firstGame :
+    { ...firstGame, photoLimit: photoLimitFor(firstGame.from.title, firstGame.to.title) }
   let isBusy = false
   let hasStarted = firstGame.isPeaceful
   let hasBegun = isResumed
@@ -138,12 +142,22 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     showMood(isOver ? (game.status === 'won' ? 'happy' : 'asleep') : 'awake')
     hang(newest)
     ui.tag.textContent = isOver ? label : progress(target && hasStarted ? `Beat ${target} points` : label, game)
-    ui.ask.textContent = `What’s connected to ${here()}?`
+    const left = photosLeft(game)
+    ui.remaining.hidden = !Number.isFinite(left)
+    ui.remaining.textContent = left === 1 ? 'Last photo' : Number.isFinite(left) ? photos(left) + ' left' : ''
+    ui.remaining.classList.toggle('last', left === 1)
+    ui.ask.textContent = left === 1
+      ? `What connects ${here()} to ${game.to.title}?`
+      : `What’s connected to ${here()}?`
     ui.ready.hidden = isOver || hasStarted
     ui.welcome.textContent = hasBegun ? (game.sprint ? 'Resume your sprint' : 'Ready to continue?') : welcome
     ui.sprint.hidden = hasBegun || target > 0
     ui.start.textContent = hasBegun ? 'Continue' : game.sprint ? 'Start sprint' : 'Start'
-    ui.sprint.textContent = game.sprint ? 'Play without a photo limit' : 'Try the five-photo sprint'
+    ui.sprint.textContent = game.sprint ? 'Play with clues and retakes' : 'Sprint without clues or retakes'
+    const intro = hasBegun ? photos(left) + ' left' : `Reach ${game.to.title} in ${photos(left)} or fewer`
+    ui.terms.textContent = Number.isFinite(left)
+      ? `${intro}. ${SECONDS_PER_STOP} seconds per photo. ${game.sprint ? 'No clues or retakes.' : 'A miss costs one kitten.'}`
+      : `${SECONDS_PER_STOP} seconds per photo. A miss costs one kitten.`
     ui.guess.hidden = isOver || !hasStarted
     ui.clock.hidden = isOver || !hasStarted || game.isPeaceful
     hideClue()
@@ -280,13 +294,23 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
       return update(arrive(game, call.arrival))
     }
     const { title, points } = call.stop
+    const next = addStop(game, call.stop, call.arrival)
+    if (next === game) {
+      hang()
+      return say(`You already tried ${title} here. Your kittens are safe.`)
+    }
+    if (!call.arrival && photosLeft(game) === 1) {
+      say(`${title} fits ${here()} but falls short of ${game.to.title}. ` +
+        (game.sprint ? 'That was the last photo.' : costOfMiss(game)), true)
+      return update(next, game.sprint ? game.stops.length + 1 : undefined)
+    }
     say(call.arrival ? `${title} connects to ${game.to.title}. You made it!` :
       `${tierFor(points).name} · ${title} +${points} · ${call.stop.reason}`)
     if (points >= 70) {
       ui.mascot.classList.remove('cheer')
       requestAnimationFrame(() => { if (!signal.aborted) ui.mascot.classList.add('cheer') })
     }
-    update(addStop(game, call.stop, call.arrival), game.stops.length + 1)
+    update(next, game.stops.length + 1)
   }
 
   async function guess(event, confirmed = false) {

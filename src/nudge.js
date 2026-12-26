@@ -1,16 +1,16 @@
 import { isTooBroad } from './broad.js'
 import { EVERYDAY_WORDS } from './everyday-words.js'
-import { MAX_STOPS } from './game.js'
+import { MAX_STOPS, photosLeft } from './game.js'
 import { prompts } from './goal-prompts.js'
 
 export const canNudge = game => game.status === 'playing' &&
   (!game.sprint || !!game.isPeaceful) &&
-  (!!game.missedHere || !!game.missedTitles?.length || game.lives === 1 || game.stops.length >= 3)
+  (!!game.missedHere || !!game.missedTitles?.length || game.lives === 1 || game.stops.length >= 3 || photosLeft(game) === 1)
 
 // Only after a real struggle, offer a direction to aim for. Never suggest
 // that this is a valid next move from the current photo.
 export function goalPrompt(game) {
-  if (!canNudge(game) || (game.lives !== 1 && game.stops.length < MAX_STOPS)) return null
+  if (!canNudge(game) || (game.lives !== 1 && game.stops.length < MAX_STOPS && photosLeft(game) !== 1)) return null
   return prompts.get(game.to.title) ?? null
 }
 

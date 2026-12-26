@@ -1,5 +1,5 @@
 import { checkSense } from './facts.js'
-import { activityProof, classRule, definingUse, depictionProof, equipmentProof, eventProof, habitatProof, productProof, teamSize } from './specifics.js'
+import { activityProof, classRule, definingUse, depictionProof, equipmentProof, eventProof, gameplayProof, habitatProof, productProof, teamSize } from './specifics.js'
 import { backgroundReference, catchAll, incidentalComparison } from './closeness.js'
 import { fieldDefinition, topicalProof, clearerProof, fractionOf, incidentalTrade, roleProof, uncertainSense } from './relationships.js'
 import { whyTooBroad } from './broad.js'
@@ -183,6 +183,7 @@ export function createReferee(wiki) {
     if (!proof && !finishing) proof = supportedAction(a, b) || roleTie(a, b) ||
       teamSize(a, b) || teamSize(b, a) ||
       depictionProof(a, b) || depictionProof(b, a) ||
+      gameplayProof(a, b) || gameplayProof(b, a) ||
       productProof(a, b) || productProof(b, a) || classRule(a, b) || classRule(b, a) ||
       await subtypeTie(a, b) || await subtypeTie(b, a) || await sharedTie(a, b)
     if (!proof && !finishing && wiki.dialogueFor) {

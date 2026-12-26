@@ -47,7 +47,9 @@ Someone who knows the name of the violinist aboard Titanic has found a real conn
 
 Use the shortest tested example for each Daily pair as a rough guide to difficulty. Count only the photos a player has to add. Keep one or two photo puzzles apart and leave a gap between puzzles with four or five photos. Check every seven-day stretch, including the end of the calendar, for repeated subjects. Keep published dates stable when editing examples. A strong shortcut still counts even when it beats every example.
 
-Players get the first chance to find their own direction. After a miss, a timeout or three photos, they can ask for a clue from their current article. On the last kitten or after five photos, a second question suggests a way to think backwards from the destination. Write each question with a tested final connection in mind. It should leave the player to figure out how to get there. Neither clue changes the score, the evidence rules or the clock. Timed sprints skip both.
+New timed rounds let you add as many photos as the shortest eligible example, with a minimum of three. Custom pairs without an example get four. The limit stays fixed in a saved round. Earlier saves keep their original rules. When one slot remains, a photo that connects only the first side costs a kitten and leaves the line intact for a retake. In sprints it fills the last slot and ends the game. Peace mode removes the limit.
+
+Players get the first chance to find their own direction. After a miss, a timeout or three photos, they can ask for a clue from their current article. On the last kitten or final photo, a second question suggests a way to think backwards from the destination. Write each question with a tested final connection in mind. It should leave the player to figure out how to get there. Neither clue changes the score, the evidence rules or the clock. Timed sprints skip both.
 
 ## How to test a change
 
