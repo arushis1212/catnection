@@ -6,6 +6,14 @@ const base = (title) => title.replace(/\s*\([^()]*\)$/, '').toLowerCase()
 const words = (text) => new Set(text.toLowerCase().match(/\p{L}{4,}/gu) ?? [])
 const contains = (name) => new RegExp(`(?<![\\p{L}\\p{N}])${escapePattern(name)}s?(?![\\p{L}\\p{N}])`, 'iu')
 
+/** Appearance identifies a colour independently of topic overlap. A noun
+ * compound such as "orange juice" gives no such evidence. */
+export function colourTrait(title, before, after) {
+  if (!/\(colou?r\)$/i.test(title)) return false
+  return /^colou?rs?: $/i.test(before) ||
+    /^[- ](?:colou?red|skinned|haired|furred|feathered|eyed|eyes?|skin|fur|hair|feathers?|plumage|scales|coat|stripes?|spots?|tabby|hue|shade)\b/i.test(after)
+}
+
 /** Let the subject's own links resolve a bare label. Only expand a partial
  * name when the full phrase identifies a specific role or named subject. */
 export function contextualTarget(current, guess, expand = false) {
@@ -62,15 +70,23 @@ export function contextScore(current, candidate, guess) {
   return score
 }
 
-/** Only accept a quantity actually attached to a noun, never a bare
- * numeral in a date, citation or score. */
+const calendar = /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i
+const numberedItem = /\b(?:article|act|chapter|episode|figure|number|page|part|season|section|series|version|volume|year) $/i
+const notAQuantity = /^(?:and|or|but|are|was|were|has|had|that|when|which|with|from|before|after|during|until|through|the|for|out|per|million|billion|thousand|hundred)\b/i
+
+/** A number's spelling can also be an ordinal, a date, part of a decimal
+ * or a score. Keep looking for an actual count when that happens. */
 export function quantity(current, page) {
   if (!/^\d{1,2}(?: \(number\))?$/.test(page.title)) return null
-  const forms = [page.title.split(' ')[0], ...page.aliases.filter(t => /^[A-Za-z]{3,}$/.test(t))]
-  const count = new RegExp(`\\b(?:${forms.map(escapePattern).join('|')})(?=[ -][a-z]{3,}\\b)`, 'i')
+  const forms = [page.title.split(' ')[0], ...page.aliases.filter(t => /^[a-z]{3,}$/i.test(t) && !/^[ivxlcdm]+$/i.test(t))]
+  const count = new RegExp(`\\b(?:${forms.map(escapePattern).join('|')})(?=[ -]([a-z]{3,})\\b)`, 'gi')
   for (const sentence of current.sentences.slice(0, 5)) {
-    const match = count.exec(sentence)
-    if (match) return { article: current.title, ...quote(sentence, match), relation: 'Count' }
+    for (const match of sentence.matchAll(count)) {
+      const before = sentence.slice(0, match.index)
+      if (numberedItem.test(before) || /\d[.,:–—/-]\s*$/.test(before) || /\b(?:not|never) $/i.test(before)) continue
+      if (calendar.test(match[1]) || notAQuantity.test(match[1])) continue
+      return { article: current.title, ...quote(sentence, match), relation: 'Count' }
+    }
   }
   return null
 }
@@ -86,7 +102,11 @@ export function sharedExplanation(text, a, b) {
   for (const [category, member] of [[first, second], [second, first]]) {
     const lead = sentences[0] ?? ''
     const match = category.exec(lead)
-    if (!match || !/\b(is|are) (?:an? )?[^,;.]{0,45}$/i.test(lead.slice(0, match.index))) continue
+    // A comparison or relative ("related to a whale") does not make
+    // everything listed later an example of the named category.
+    if (!match) continue
+    const prefix = lead.slice(0, match.index).replace(/\b(?:common )?(?:type|kind|form|species|genus) of /i, '')
+    if (!/\b(?:is|are) (?:an? )?(?:(?!(?:not|like|related|similar|to|for|with|than|in|of|from|called|named|and|or) )[\w-]+ ){0,4}$/i.test(prefix)) continue
     for (const sentence of sentences.slice(1)) {
       const example = member.exec(sentence)
       if (example && /\b(?:include|including|such as|examples|species|members|orders|genera)\b/i.test(sentence)) {

@@ -1,4 +1,4 @@
-import { topicOverlap } from './evidence.js'
+import { colourTrait, topicOverlap } from './evidence.js'
 import { escapePattern, quote } from './wikitext.js'
 
 const fractions = ['half', 'third', 'quarter|fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth',
@@ -32,14 +32,23 @@ export function incidentalTrade(proof) {
 // A qualified title such as a kind of animal or a philosophical concept
 // should not inherit every occurrence of its bare noun.
 export function uncertainSense(source, other, proof) {
-  if (proof.cost || proof.descriptive || proof.before.endsWith(': ')) return false
+  if (proof.cost) return false
+  // A prop at a filming accident or a detail of a set is poor evidence
+  // for what a work is about. Preserve direct article links and plot text.
+  if (/\b(?:film|series|sitcom|drama)\b/i.test(source.description || source.title)
+      && /\b(?:on (?:the )?(?:filming|film|movie|production) set|on set during filming|during a break in filming)\b/i.test(passage(proof))
+      && !topicOverlap(source, other).shared) return true
   const key = proof.label.toLowerCase()
   const name = base(other.title)
   const plain = key === name || key === name + 's' || key === name + 'es'
-  if (plain && (other.description || other.links.length) && other.title.endsWith(')') && !topicOverlap(source, other).shared) {
+  if (plain && (other.description || other.links.length) && other.title.endsWith(')')) {
     const qualifier = other.title.match(/\(([^()]+)\)$/)?.[1]
-    return !qualifier || !passage(proof).toLowerCase().includes(qualifier.toLowerCase())
+    const related = topicOverlap(source, other)
+    if (related.shared >= 3 && related.fraction >= 0.02) return false
+    if (colourTrait(other.title, proof.before, proof.after)) return false
+    return !qualifier || !new RegExp('\\b' + escapePattern(qualifier) + '\\b', 'i').test(passage(proof))
   }
+  if (proof.descriptive || proof.before.endsWith(': ')) return false
   // A redirected verb in a list, caption or unrelated table is a
   // particularly unreliable noun sense (e.g. a gait versus an activity).
   if (!plain && !key.includes(' ') && name.endsWith('ing') && name.startsWith(key)
@@ -50,6 +59,29 @@ export function uncertainSense(source, other, proof) {
     return !about.toLowerCase().includes(modifier) && !new RegExp('\\b' + escapePattern(key.slice(4)) + '[a-z]{2,}\\b', 'i').test(about)
   }
   return false
+}
+
+// A system and the person who practices or heads it can be discussed
+// together without being synonyms. Require the actual linked role in the
+// system's definition and multiple passages about it in the other article.
+// Both pieces of evidence are visible, and this can never finish a round.
+export function roleProof(subject, system) {
+  if (!/^[a-z]{5,}(?:y|ism|ship)$/i.test(system.title) || !system.description) return null
+  const root = base(system.title).replace(/(?:y|ism|ship)$/, '')
+  const definition = system.sentences[0] ?? ''
+  for (const { target, label, before, after } of system.links) {
+    if (!/^[a-z]{5,}$/.test(label) || target.toLowerCase() !== label) continue
+    if (label !== root && label !== root + 'ist') continue
+    const role = new RegExp('\\b' + label + 's?\\b')
+    if (!role.test(system.description) || !definition.includes(before + label + after)) continue
+    const lines = subject.sentences.filter(s => role.test(s) && !/\b(?:not|never|unlike)\b/i.test(s))
+    if (new Set(lines).size < 3) continue
+    const name = new RegExp('\\b' + escapePattern(base(subject.title)) + 's?\\b', 'i')
+    const line = lines.filter(s => name.test(s)).sort((a, b) => a.length - b.length)[0]
+    if (line) return { article: subject.title, ...quote(line, role.exec(line)), relation: 'Role',
+      related: { article: system.title, before, label, after } }
+  }
+  return null
 }
 
 const TIME_ASIDE = /(?:since|during|around|by|from) (?:the )?(?:time|days|era|reign|age|period) of $/i
@@ -69,6 +101,15 @@ export function clearerProof(a, b, proof) {
   const originalLead = source.sentences.slice(0, 3).includes(original)
   const weak = TIME_ASIDE.test(proof.before) || !proof.before && !proof.after ||
     /^See also: /.test(proof.before) || /\b(?:transitions between|sound of|campaign|tour in)\b/i.test(original)
+  if (proof.isPassing && !source.title.endsWith(')') && base(source.title) !== main) {
+    const lead = other.sentences[0] ?? ''
+    const name = new RegExp('(?<![\\p{L}\\p{N}])' + escapePattern(base(source.title)) + 's?(?![\\p{L}\\p{N}])', 'u')
+    const match = name.exec(lead)
+    if (match && name.test(other.description ?? '') && /\b(?:is|are) (?:an? )?[^.;]{0,50}$/.test(lead.slice(0, match.index))
+        && !/\b(?:not|unlike|similar|compared)\b/.test(lead)) {
+      return { ...proof, article: other.title, ...quote(lead, match) }
+    }
+  }
   // A list item or incidental reference may have a fuller explanation
   // in the other direction. Require the exact name and a matching link.
   if (weak && !source.title.endsWith(')') && base(source.title) !== main) {
@@ -176,10 +217,18 @@ const fields = new Map([
 export function fieldDefinition(source, other) {
   const field = fields.get(other.title.toLowerCase())
   if (!field) return null
+  // A second sentence might be defining an example rather than the
+  // article. Match the actual headword, including parenthetical glosses.
+  const subject = escapePattern(base(source.title))
+  const definition = new RegExp('^(?:(?:the |an? )?' + subject + 's?|it|they) (?:is|are|was|were) ((?:[\\w-]+ ){0,4})$', 'i')
   for (const sentence of source.sentences.slice(0, 2)) {
     const match = field.exec(sentence)
-    if (match && /\b(?:is|are|was|were) (?:an? |the )?(?:[\w-]+ ){0,3}$/.test(sentence.slice(0, match.index)) &&
-        !/\b(?:not|never|unlike)\b/i.test(sentence)) return { article: source.title, ...quote(sentence, match), relation: 'Field' }
+    if (!match) continue
+    const prefix = sentence.slice(0, match.index).replace(/ \([^()]*\)/g, '').replace(/ or (?:an? )?[\w-]+ (?=is |are )/i, ' ')
+    const modifiers = definition.exec(prefix)?.[1]
+    if (modifiers !== undefined && !/\b(?:not|never|unlike|for|about|with|of|in|on|where|which)\b/i.test(modifiers)) {
+      return { article: source.title, ...quote(sentence, match), relation: 'Field' }
+    }
   }
   return null
 }

@@ -88,8 +88,8 @@ test('every calendar day has a sample route and no duplicate pair in the rotatio
 
 test('sample games label each intended move', async () => {
   const routes = JSON.parse(await readFile(new URL('../scripts/routes.json', import.meta.url)))
-  assert.equal(routes.length, 20)
-  assert.equal(routes.flatMap(r => r.steps).length, 101)
+  assert.equal(routes.length, 23)
+  assert.equal(routes.flatMap(r => r.steps).length, 109)
   for (const { steps, expected } of routes) {
     assert.match(expected, /^[KPARC]+$/)
     assert.equal(steps.length, expected.length)

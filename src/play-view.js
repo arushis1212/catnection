@@ -1,3 +1,4 @@
+import { attachSuggestions } from './suggestions.js'
 import { compareLink, recap } from './recap.js'
 import { NO_CLOCK, createClock } from './clock.js'
 import { el } from './dom.js'
@@ -8,7 +9,6 @@ import { createReferee } from './referee.js'
 import { drawSteps } from './steps-view.js'
 import { button, clearBoard, say, showMood, ui } from './ui.js'
 
-const TYPING_PAUSE_MS = 180
 const SECONDS_PER_STOP = 45
 const HURRY_SECONDS = 10
 const REFUSALS = {
@@ -63,7 +63,6 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   let isBusy = false
   let hasStarted = firstGame.isPeaceful
   let hasBegun = isResumed
-  let typing = 0
   let grace = 0
   const judge = createReferee(wiki)
   const listeners = new AbortController()
@@ -165,6 +164,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     if (signal.aborted) return
     hasBegun = true
     hasStarted = true
+    judge.prepare(here())
     say('')
     show()
     clock.restart()
@@ -182,6 +182,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   /** Saves before drawing, because the ending shows the updated streak. */
   function update(next, newest) {
     game = next
+    clearIdeas()
     clearTimeout(grace)
     grace = 0
     ui.choices.hidden = true
@@ -251,7 +252,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     grace = 0
     ui.choices.hidden = true
     isBusy = true
-    clearTimeout(typing)
+    clearIdeas()
     ui.stop.readOnly = true
     ui.peg.disabled = true
     ui.undo.disabled = true
@@ -264,7 +265,6 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
       apply(call)
       if (signal.aborted) return
       if (call.kind !== 'unsure') ui.stop.value = ''
-      ui.ideas.replaceChildren()
     } catch (error) {
       if (signal.aborted) return
       console.error(error)
@@ -280,21 +280,6 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
         focusNext()
       }
     }
-  }
-
-  function offerIdeas() {
-    ui.choices.hidden = true
-    clearTimeout(typing)
-    const text = ui.stop.value.trim()
-    if (text.length < 2) return
-    typing = setTimeout(async () => {
-      try {
-        const names = await wiki.suggest(text)
-        if (!signal.aborted && ui.stop.value.trim() === text) ui.ideas.replaceChildren(...names.map((value) => el('option', { value })))
-      } catch (error) {
-        console.warn('No suggestions this time', error)
-      }
-    }, TYPING_PAUSE_MS)
   }
 
   function undo() {
@@ -323,9 +308,14 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   ui.peace.addEventListener('click', () => onPeace(game), { signal })
   ui.peek.addEventListener('click', onAnswer, { signal })
   ui.guess.addEventListener('submit', guess, { signal })
-  ui.stop.addEventListener('input', offerIdeas, { signal })
+  ui.stop.addEventListener('input', () => { ui.choices.hidden = true }, { signal })
+  const clearIdeas = attachSuggestions(ui.stop, ui.ideas, {
+    signal, lookup: wiki.suggest, context: () => judge.linksFor(here()),
+    played: () => [game.from.title, ...game.stops.map(s => s.title)],
+  })
+  if (game.isPeaceful && game.status === 'playing') judge.prepare(here())
   ui.undo.addEventListener('click', undo, { signal })
   show()
 
-  return { redraw: () => hang(), stop: () => { clearTimeout(grace); clearTimeout(typing); ui.mascot.classList.remove('cheer'); clock.pause(); raiseSun(); listeners.abort() } }
+  return { redraw: () => hang(), stop: () => { clearTimeout(grace); ui.mascot.classList.remove('cheer'); clock.pause(); raiseSun(); listeners.abort() } }
 }

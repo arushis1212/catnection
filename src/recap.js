@@ -3,6 +3,7 @@ import { bestMove, MAX_STOPS, scoreOf } from './game.js'
 import { tierFor } from './points.js'
 import { drawSteps } from './steps-view.js'
 import { examples } from './examples.js'
+import { picks } from './picks.js'
 
 const line = game => [game.from.title, ...game.stops.map(s => s.title), game.to.title]
 const MAX_FRAGMENT = 5000
@@ -42,8 +43,56 @@ export function alternative(game) {
   return null
 }
 
+// The same hidden discovery for everyone who plays this pair. It gives no
+// extra points, so an equally creative route is never penalised.
+export function featured(game) {
+  const pick = picks.find(p => p.from === game.from.title && p.to === game.to.title)
+  if (!pick) return null
+  const route = examples.find(r => r[0] === pick.from && r.at(-1) === pick.to && r.includes(pick.via))
+  if (!route) return null
+  const i = route.indexOf(pick.via)
+  return { ...pick, route, i, found: game.stops.some(s => s.title === pick.via) }
+}
+
+function discovery({ via, fact, source, found, route, i }) {
+  const box = el('section', { class: 'discovery' })
+  const heading = el('b', {}, found ? 'You found the cat’s pick!' : 'Can you guess the cat’s pick?')
+  const path = el('h3', {})
+  const fill = word => path.replaceChildren(route[i - 1], ' → ', el('mark', {}, word), ' → ', route[i + 1])
+  const reveal = () => {
+    if (!found) heading.textContent = 'The cat’s pick'
+    fill(via)
+    const href = 'https://en.wikipedia.org/wiki/' + encodeURIComponent(source.replaceAll(' ', '_'))
+    box.replaceChildren(heading, path, el('p', {}, fact), el('small', {}, 'From ',
+      el('a', { href, target: '_blank', rel: 'noopener' }, source)))
+    if (!found) box.append(el('details', {}, el('summary', {}, 'See this route'), el('p', {}, route.join(' → '))))
+  }
+  if (found) reveal()
+  else {
+    fill('?')
+    const hint = el('button', { type: 'button', onclick: () => {
+      fill(via.replace(/ \(.+\)$/, '').replace(/(\p{L})[\p{L}\p{M}]+/gu,
+        (word, initial) => initial + '·'.repeat(word.length - 1)))
+      hint.disabled = true
+    } }, 'First letters')
+    box.append(heading, path, el('div', { class: 'row small' }, hint,
+      el('button', { type: 'button', onclick: reveal }, 'Reveal the pick')))
+  }
+  return box
+}
+
+function moveSummary(s) {
+  const heading = el('b', {}, s.title + ' · ' + s.points)
+  const valid = Array.isArray(s.breakdown) && s.breakdown.every(row => Array.isArray(row) &&
+    typeof row[0] === 'string' && Number.isFinite(row[1]))
+  if (!valid) return el('p', {}, heading, ' — ' + s.reason)
+  return el('div', { class: 'receipt' }, heading, el('small', {},
+    s.breakdown.map(([label, n], i) => label + ' ' + (i && n > 0 ? '+' : '') + n).join(' · ')))
+}
+
 export function recap(game, hash) {
   const nodes = []
+  const pick = featured(game)
   const best = bestMove(game)
   if (best) {
     const i = game.stops.indexOf(best)
@@ -63,7 +112,8 @@ export function recap(game, hash) {
       el('b', {}, 'Shared route'), el('p', {}, friend.join(' → ')),
       el('small', {}, same.length ? 'You both found ' + same.join(', ') + '.' : 'No stops in common!')))
   }
-  const extra = alternative(game)
+  if (pick) nodes.push(discovery(pick))
+  const extra = !pick || pick.found ? alternative(game) : null
   if (extra) {
     const { route, i } = extra
     nodes.push(el('details', { class: 'encore' },
@@ -72,7 +122,7 @@ export function recap(game, hash) {
   }
   if (game.stops.length && game.stops.every(s => s.reason)) {
     nodes.push(el('details', {}, el('summary', {}, 'How you earned ' + scoreOf(game)),
-      ...game.stops.map(s => el('p', {}, el('b', {}, s.title + ' · ' + s.points), ' — ' + s.reason)),
+      ...game.stops.map(moveSummary),
       el('p', {}, '70% average + 30% best link' + (game.stops.length <= MAX_STOPS ? ' + 5 for finishing in five photos or fewer.' : '.'))))
   }
   return nodes

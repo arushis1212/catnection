@@ -1,4 +1,6 @@
 import { EVERYDAY_WORDS, MISLEADING_WORDS } from './everyday-words.js'
+import { catchAll } from './closeness.js'
+import { colourTrait } from './evidence.js'
 import { escapePattern, quote } from './wikitext.js'
 
 // Whether one article talks about the subject of another, and the passage that shows it.
@@ -92,7 +94,7 @@ function definingMention(article, names) {
 
 /** A word inside another article's link is evidence for that article first.
  * Keep offsets intact so a quote can still show the original sentence. */
-function independentText(article, other) {
+function independentText(article, other, finishing = false) {
   const targets = new Set([other.title, ...other.aliases])
   const names = new Set([...other.names, ...other.everydayNames].map(n => n.toLowerCase()))
   const phrases = new Set()
@@ -101,9 +103,20 @@ function independentText(article, other) {
     phrases.add(subject)
     phrases.add(lowerFirst(subject))
   }
-  for (const { label, target } of [...article.links, ...article.noteLinks]) {
+  for (const { label, target, inInfobox, before } of [...article.links, ...article.noteLinks]) {
     if (targets.has(target)) continue
-    if (!/\p{Lu}/u.test(label) && label.includes(' ')) continue
+    if (!/\p{Lu}/u.test(label) && label.includes(' ')) {
+      // An ingredient linked under a longer name may only share a word
+      // with the goal. "Coffee beans" points to a different article.
+      const last = label.split(' ').at(-1)
+      const ingredient = inInfobox && /^(?:Materials?|Ingredients?): /i.test(before)
+      const namedAfterSubject = label.startsWith(subject.toLowerCase() + ' ')
+      if (finishing && (ingredient || namedAfterSubject) && target.includes(' ') &&
+          (names.has(last) || names.has(last.replace(/s$/, '')))) {
+        phrases.add(label)
+      }
+      continue
+    }
     if (names.has(label.toLowerCase()) || label.split(/[^\p{L}\p{N}]+/u).some(w => names.has(w.toLowerCase()))) phrases.add(label)
   }
   if (!phrases.size) return article
@@ -134,6 +147,9 @@ function repeatedMention(article, names, finishing, related = false) {
     for (const match of text.matchAll(pattern)) {
       const before = text.slice(0, match.index)
       const after = text.slice(match.index + match[0].length)
+      // "X, Y and other things" names the examples, not a defining
+      // relationship with the catch-all noun. Repetition can't upgrade it.
+      if (finishing && !first && catchAll(before)) return null
       if (/[-“"°]$/.test(before) || /^[”"]/.test(after) || (finishing && after.startsWith('-'))) continue
       if (before && /^\p{Lu}/u.test(match[0]) && present.includes(lowerFirst(match[0]))) continue
       if (!first && finishing && index >= 3) {
@@ -190,12 +206,21 @@ function descriptionMention(article, other, finishing = false) {
     const match = pattern.exec(line)
     if (!match) continue
     const before = line.slice(0, match.index)
+    // "A red chair stood in the gallery" is not a trait of the gallery.
+    // A standalone adjective in the lead can support a stop, but the
+    // destination needs a description of the actual subject.
+    const namesSubject = before.toLowerCase().includes(article.title.replace(/ \([^()]+\)$/, '').toLowerCase())
+      || /^(?:He|She|It|They) (?:is|are|was|were) /.test(before)
+    if (finishing && !namesSubject) continue
     const adjective = index < 3 && /(?:^|, )[Aa]n? (?:[\p{L}-]+ ){0,3}$/u.test(before)
       && /^ [a-z]+/.test(line.slice(match.index + match[0].length))
-    const ingredient = (!finishing || before.toLowerCase().includes(article.title.toLowerCase()))
+    // A second recipe in the sentence describes a component of the dish.
+    const nested = finishing && (before.match(/\b(?:made|prepared|mixed|brewed) (?:with|from|of) /gi)?.length ?? 0) > 1
+    const ingredient = !nested && (!finishing || before.toLowerCase().includes(article.title.toLowerCase()))
       && /\b(?:made|prepared|mixed|brewed) (?:with|from|of) (?:\w+ ){0,2}$/.test(before)
     const compound = index < 3 && /^-(?:filled|based|powered|coated|covered|shaped)\b/.test(line.slice(match.index + match[0].length))
-    if (!adjective && !ingredient && !compound) continue
+    const colour = index < 3 && namesSubject && colourTrait(other.title, before, line.slice(match.index + match[0].length))
+    if (!adjective && !ingredient && !compound && !colour) continue
     return { ...quote(article.original?.get(line) ?? line, match), descriptive: true }
   }
   if (!finishing && /\(colou?r\)$/i.test(other.title)) {
@@ -257,15 +282,45 @@ function directFact(article, other) {
   return null
 }
 
+// Some important relationships are explained in a dedicated passage late
+// in the article. Require both a concrete role and sustained discussion.
+function sustainedRole(article, forms) {
+  if (!forms.length) return null
+  const name = new RegExp(patternFor(forms), 'u')
+  const subject = article.title.replace(/ \([^()]+\)$/, '').split(' ').at(-1)
+  const actor = new RegExp('(?:^| )' + escapePattern(subject) + "(?:'s)? ", 'u')
+  let inspiration, material, uses = 0, construction = 0
+  for (const line of article.sentences) {
+    const match = name.exec(line)
+    if (!match) continue
+    const before = line.slice(0, match.index)
+    if (/[-“"°]$/.test(before)) continue
+    uses++
+    if (/\b(?:not|never|unlike|rather than|compared to)\b/i.test(line)) continue
+    const proof = () => ({ ...quote(article.original?.get(line) ?? line, match), relation: 'Sustained discussion' })
+    if (actor.test(before) && /\b(?:was inspired|drew inspiration|got the idea|inspiration for)\b/i.test(before)) {
+      inspiration ??= proof()
+    }
+    if (/\b(?:made (?:of|from)|covered with|constructed (?:of|from)|built (?:of|from)|consist(?:s|ed)? of) (?:\w+ ){0,3}$/i.test(before)
+      || /^ (?:plates?|panels?|sheets?|rivets?|beams?|frames?|supports?|wires?|cables?|pipes?)\b/i.test(line.slice(match.index + match[0].length))) {
+      construction++
+      material ??= proof()
+    }
+  }
+  if (inspiration && uses >= 3) return inspiration
+  return uses >= 5 && construction >= 3 ? material : null
+}
+
 /** For a finish, repeated uses of the actual name must occur in separate
  * sentences. Plurals and redirects can have unrelated meanings. */
 export function findStrongMention(source, other, related = false) {
   const { title, names, everydayNames } = other
-  const article = independentText(source, other)
+  const article = independentText(source, other, true)
   const all = [...names, ...everydayNames]
   const definition = definingMention(article, all) ?? descriptionMention(article, other, true)
   if (definition) return definition
   const name = title.replace(/\s*\([^()]*\)$/, '')
   const forms = all.filter((form) => form.toLowerCase() === name.toLowerCase())
   return directFact(article, other) ?? repeatedMention(article, forms, true, related)
+    ?? sustainedRole(article, forms)
 }

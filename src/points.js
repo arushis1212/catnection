@@ -33,29 +33,94 @@ const obvious = (a, b) => named(b, a.title + ' ' + (a.description ?? ''))
   || a.sentences.slice(0, 2).some(line => named(b, line))
 const broad = page => EVERYDAY_WORDS.has(base(page.title))
 
-/** Estimate how surprising this choice was given the last photo. Reward a
- * change of subject when the new photo is also a verified bridge forward. */
+// A page for an ordinary noun may get very few visits, even if the move
+// is obvious. Compare in both directions, preserving discoveries of named
+// individuals, works and events within a category.
+function ordinarySubject(page) {
+  const title = base(page.title)
+  if (broad(page)) return true
+  if (/\p{Lu}/u.test(page.title.slice(1).replace(/ \(.+\)$/, ''))) return false
+  if (/^(?:(?:a|an) )?(?:type|kind|style|form|species|genus|part|piece|variety) of /i.test(page.description)) return true
+  const lower = new RegExp('(?<![\\p{L}\\p{N}])' + escapePattern(title) + 's?(?![\\p{L}\\p{N}])', 'u')
+  return page.sentences.slice(0, 5).some(line => lower.test(line))
+}
+
+// Wikipedia often links only the first use. Count the actual words in
+// different sentences too, excluding ambiguous bare names of works.
+function recurringTopic(from, next) {
+  if (!next.title.endsWith(')')) {
+    const word = new RegExp('(?<![\\p{L}\\p{N}])' + escapePattern(next.title) + 's?(?![\\p{L}\\p{N}])', 'iu')
+    let uses = 0
+    for (const line of from.sentences) if (word.test(line) && ++uses >= 4) return true
+  }
+  const targets = new Set([next.title, ...(next.aliases ?? [])])
+  const counts = new Map()
+  let hits = 0
+  for (const { target } of from.links) {
+    if (targets.has(target)) hits++
+    counts.set(target, (counts.get(target) ?? 0) + 1)
+  }
+  if (hits < 3 || counts.size < 10) return false
+  const peers = [...counts.values()].filter(count => count >= hits)
+  return peers.length <= counts.size / 10
+}
+
+function closerToGoal(from, next, goal) {
+  const after = topicOverlap(next, goal)
+  if (after.shared < 4 || after.fraction < 0.02) return false
+  const before = topicOverlap(from, goal)
+  return after.shared > before.shared && after.fraction >= before.fraction * 2
+}
+
+// A passing mention alone is weak. A biography can also identify the
+// person's occupation in its description and opening sentence, even
+// when the instrument or activity is never linked as a separate page.
+function occupation(from, next, leg) {
+  const word = base(from.title)
+  if (!/^[a-z]{4,}$/.test(word) || leg.article !== next.title ||
+      leg.label?.toLowerCase() !== word || leg.isPassing || !next.description) return false
+  const stem = word.replace(/(?:ing|[oe])$/, '')
+  const job = new RegExp('\\b(?:' + word + '|' + stem + ')(?:ist|er|or)\\b', 'i')
+  return job.test(next.description) && job.test(next.sentences[0] ?? '')
+}
+
+/** Surprise and evidence are separate. A rare page by itself cannot earn
+ * the high tiers, and the editorial picks play no role in scoring. */
 export function scoreMove(from, next, leg, views, previous, goal, arrival) {
   const overlap = topicOverlap(from, next)
-  const obviousChoice = obvious(from, next)
-  const familiar = overlap.fraction >= 0.10 || overlap.shared >= 25
-  const specific = !broad(next) && !obviousChoice
-  const bridge = specific && (arrival && goal && !obvious(goal, from) ||
-    previous && topicOverlap(previous, next).shared === 0 && overlap.shared > 0)
-  const definition = obvious(next, from)
-  const thin = !leg.cost && !leg.relation && !leg.descriptive && !leg.wikiquote && !leg.related &&
-    !definition && !obviousChoice && overlap.shared < 2
-  let points = 43 + Math.round(pointsFor(views) / 4)
-  if (obviousChoice) points -= 32
-  if (familiar) points -= 12
-  if (broad(next)) points -= 10
-  if (bridge) points += 18
-  if (specific && !familiar && (leg.cost || leg.relation || leg.wikiquote || definition)) points += 10
-  if (thin) points = Math.min(points, 45)
+  const opening = obvious(from, next)
+  const repeated = !opening && recurringTopic(from, next)
+  const reverse = obvious(next, from)
+  const classification = reverse && ordinarySubject(next) && ordinarySubject(from)
+  const familiar = overlap.fraction >= 0.10 || overlap.shared >= 25 ||
+    (base(from.title).length >= 3 && named(from, base(next.title))) || classification
+  const generic = broad(next)
+  const direct = leg.relation && leg.relation !== 'In context'
+  const concrete = leg.descriptive || leg.wikiquote || leg.related || leg.wikidata || direct ||
+    leg.isMutual || reverse || (leg.cost && !leg.isPassing) || occupation(from, next, leg)
+  const thin = !concrete && !opening && !repeated && overlap.shared < 2
+  const distinct = !generic && !opening && !repeated && !familiar
+  const pivot = distinct && concrete && previous && overlap.shared > 0 && !topicOverlap(previous, next).shared
+  const progress = distinct && concrete && goal && !obvious(goal, from) && (arrival || closerToGoal(from, next, goal))
+  const breakdown = [['Base', 48]]
+  const add = (label, value) => breakdown.push([label, value])
+  add(Number.isFinite(views) ? 'Article rarity' : 'Unknown readership', Math.round(pointsFor(views) / 4))
+  if (opening) add('In the opening description', -25)
+  if (repeated) add('Repeated in this article', -16)
+  if (familiar) add('Closely related topics', -12)
+  if (generic) add('Everyday term', -9)
+  if (distinct && concrete) add('Specific connection', 12)
+  if (progress) add(arrival ? 'Bridge to the goal' : 'Closer to the goal’s topic', 15)
+  else if (pivot) add('Change of subject', 15)
+
+  const total = breakdown.reduce((sum, [, n]) => sum + n, 0)
+  const limit = thin ? 45 : !concrete ? 59 : MAX_POINTS
+  const points = Math.min(limit, Math.max(MIN_POINTS, total))
+  if (points !== total) add(points > total ? 'Minimum score' : 'Limited evidence', points - total)
   const reason = leg.relation === 'Count' ? 'A number in the description' :
     leg.relation === 'Fraction' ? 'A fraction in the definition' :
-    obviousChoice ? 'In the opening description' : thin ? 'A mention in the text' :
-    bridge ? 'A change of subject' : familiar ? 'Close neighbours' :
-    broad(next) ? 'A familiar idea' : 'A distinctive link'
-  return { points: Math.min(100, Math.max(10, points)), reason }
+    opening ? 'In the opening description' : repeated ? 'Repeated in this article' :
+    thin ? 'A mention in the text' : progress ? (arrival ? 'Bridge to the goal' : 'Closer to the goal’s topic') : pivot ? 'A change of subject' :
+    familiar ? 'Close neighbours' : generic ? 'A familiar idea' : concrete ? 'A distinctive link' : 'A shared topic'
+  return { points, reason, breakdown }
 }

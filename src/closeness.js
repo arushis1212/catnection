@@ -14,6 +14,8 @@ const FRAGMENT_PENALTY = 1.5
 const MIN_COST = 0.5
 const SMALL_WORDS = new Set(['the', 'and', 'for', 'from', 'with'])
 
+export const catchAll = before => /\b(?:and|or|among) (?:various |many )?other $/i.test(before)
+
 const wordsOf = (text) => text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
 
 export function countWords(text) {

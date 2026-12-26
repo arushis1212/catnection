@@ -1,4 +1,5 @@
 import { isPlace, isTooBroad } from './broad.js'
+import { catchAll } from './closeness.js'
 
 const MAX_ROUTES = 3
 const HOP_COST = 8
@@ -50,7 +51,7 @@ export function buildGraph(pages, otherNames = new Map(), descriptions = new Map
 }
 
 /** A one-off aside can support a chosen stop. The final hop needs a closer tie. */
-export const canFinish = (link) => Boolean(link && (!link.isPassing || link.isMutual))
+export const canFinish = (link) => Boolean(link && (link.isMutual || (!link.isPassing && !catchAll(link.before))))
 
 /** People, companies and works are capitalised mid-sentence; plain words are not. */
 function isNamed({ neighbours }, title) {

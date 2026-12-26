@@ -41,9 +41,11 @@ async function withPatience(work, ms) {
   }
 }
 
-function averageViews(byDay) {
-  const counts = Object.values(byDay ?? {}).filter(Number.isFinite)
-  return counts.length ? counts.reduce((a, b) => a + b, 0) / counts.length : undefined
+// One news event or a viral post should not change the value of a move.
+function typicalViews(byDay) {
+  const counts = Object.values(byDay ?? {}).filter(n => Number.isFinite(n) && n >= 0).sort((a, b) => a - b)
+  if (!counts.length) return undefined
+  return (counts[Math.floor((counts.length - 1) / 2)] + counts[Math.floor(counts.length / 2)]) / 2
 }
 
 const simplify = (text) => text.toLowerCase().replace(/^the\s+/, '').replace(/[^\p{L}\p{N}]/gu, '')
@@ -58,7 +60,7 @@ function requiredContent(page) {
   return text
 }
 const cardOf = (page) => ({
-  title: page.title, description: page.description ?? '', image: page.thumbnail?.source ?? '', views: averageViews(page.pageviews),
+  title: page.title, description: page.description ?? '', image: page.thumbnail?.source ?? '', views: typicalViews(page.pageviews),
 })
 
 function toPage(raw, redirects, keepText) {

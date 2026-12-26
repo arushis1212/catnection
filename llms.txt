@@ -12,6 +12,7 @@
 - Countries, US states, big cities and dates are refused, because they connect to everything.
 - Players get 45 seconds a photo and three kittens as lives. Only the optional sprint limits play to five photos. A wrong guess or running out of time sends a kitten to sleep.
 - Peace mode has no timer, no photo limit and no way to lose, so players can keep going until the two things connect. A lost game can be carried on in peace mode. It does not count toward the daily streak.
+- Suggestions compare spelling with Wikipedia titles and links in the current article. Each daily win reveals a handpicked connection and its story. The featured answer carries no extra points.
 - Players can also play a random pair, make their own pair, or send someone a pair as a challenge.
 - Catnection is not affiliated with Wikipedia, the Wikimedia Foundation or Krillion.
 

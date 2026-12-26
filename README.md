@@ -16,6 +16,10 @@ Surprising connections, a standout move and a short route can all boost your sco
 - You get three kittens and 45 seconds per photo. Only the optional sprint limits you to five photos. A wrong guess sends a kitten to sleep.
 - Or play in peace, with no timer, no photo limit and no way to lose. You can also carry on in peace after losing.
 
+## Scoring and suggestions
+
+[Design notes and the evidence behind the changes](docs/game-design.md) cover spelling, article familiarity, score breakdowns and the daily pick. After a win you can reveal the pick without affecting your score. Shared score links pin the pair and preserve sprint or peace mode.
+
 ## Run it yourself
 
 There is nothing to install or build.

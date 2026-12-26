@@ -1,0 +1,47 @@
+# What makes a surprising connection?
+
+## What we can verify about Krillion
+
+The [creator’s FAQ](https://krillion.io/faq) describes building a separate pool of acceptable answers for each question by combining reference sources, cleaning up duplicates and attaching alternative names. A spelling correction can land on a seemingly unrelated answer because it matched one of that entry’s aliases.
+
+The author uses a database of how frequently words and names appear in writing when that works for the prompt. Other pools get a combination of model assistance and human review. The single featured answer is an editorial choice. The designer wants a small number of people to actually find it and enjoy the reveal.
+
+According to [Krillion’s privacy page](https://krillion.io/privacy), guesses go to a server for checking. It describes discarding guest daily guesses after checking, retaining some practice data for tuning, and using completed scores associated with anonymous identifiers for rankings. A result percentile and the tier of an individual word measure different things.
+
+### How common is Deep Cut in an answer list?
+
+These counts come from the six questions available for dive 154 on an [unofficial archive](https://www.krillionanswers.io/about). Each link goes to the dated list. The denominator counts listed answers, with no weighting for how often people guessed them.
+
+| Topic | Listed answers | Deep Cut (85 points) | Share of the list |
+|---|---:|---:|---:|
+| [Headwear](https://www.krillionanswers.io/answers/2026-12-16/name-something-you-wear-on-your-head) | 2,583 | 2,172 | 84.1% |
+| [Round objects with holes](https://www.krillionanswers.io/answers/2026-12-16/name-something-round-with-a-hole-through-the-middle) | 2,604 | 2,286 | 87.8% |
+| [Illnesses](https://www.krillionanswers.io/answers/2026-12-16/name-an-illness-you-can-catch-from-another-person) | 194 | 109 | 56.2% |
+| [Fishing in games](https://www.krillionanswers.io/answers/2026-12-16/name-a-video-game-where-you-can-fish) | 5,065 | 4,722 | 93.2% |
+| [Things that fly or float](https://www.krillionanswers.io/answers/2026-12-16/name-something-man-made-built-to-fly-or-float-in-the-air-excluding-motorized-vehicles-that-carry-people) | 698 | 552 | 79.1% |
+| [One-on-one sports](https://www.krillionanswers.io/answers/2026-12-16/name-a-sport-whose-main-competitive-format-is-one-on-one) | 1,225 | 1,098 | 89.6% |
+
+A small handful of familiar answers could attract most of the guesses, even when thousands of answers earn 85. That would make it hard to *think of* a Deep Cut while leaving many ways to find one. These counts alone cannot tell us the player distribution. They also make a fixed percentage of eligible titles per tier a poor model of this sample.
+
+The public evidence leaves the exact corpus, thresholds, model, tie-breaking process, typo distance and choice of which other answers to surface unresolved. A plausible implementation would store aliases and a tier with each canonical answer, then sample examples from the eligible tier after a turn. The author confirms the editorial selection of the top pick. The sampling method for other examples is an inference.
+
+## How Catnection handles an open-ended game
+
+1. **Spelling.** Search completions come from the current article and Wikipedia prefix results. The typed text must match a name, prefix or relevant link label, or come within one edit of a name of at least five characters. A suggestion fills the box. The player submits the guess separately. The ranker has no access to the destination or sample solutions.
+2. **Evidence.** The referee checks the actual pair. An aside may support an intermediate stop. A finish needs stronger evidence. The route library never awards a connection. If a browser already offers a local language model, a review of a weak match can flag a possible change of meaning. It cannot supply a fact or make a rejected link count. When the only match for an ambiguous name is a weak reverse reference, the player can clarify the meaning without spending a life. Evidence from two articles shows both sources.
+3. **Surprise.** Start at 48. Use the median of the available daily pageview counts over the requested 30 days. Convert readership to a logarithmic scale between 50 and 20,000 views, contributing 3 to 25 points, or 13 when unavailable. An opening mention costs 25, otherwise a repeated subject costs 16. Close neighbours cost 12 and everyday terms cost 9. A specific, supported connection earns 12. A move that reaches the goal, makes substantial progress in shared topics, or changes subjects through a supported bridge can earn another 15 once. Weak evidence caps a move at 45 or 59. These are design choices, not statistics about how many players thought of a word.
+4. **Score.** Each move stays between 10 and 100. A win earns 70% of the mean plus 30% of the best move, with a five-point bonus for one to five photos. Round once and cap at 100. A direct finish earns 10. Open the score explanation to see every adjustment on new moves.
+5. **Discovery.** Each scheduled pair has a cat’s pick from a tested example route. The fact is written for that particular discovery and links to its source. Players who went another way can use the neighbouring photos and initial letters to guess it. Finding the pick has no effect on points.
+6. **Other routes.** The route finder samples articles linked from and linking to the endpoints. It scores candidate paths using the cost of each hop, position in the article, repetition and feedback from links in both directions. It favours short paths with different middle stops. That search can return different examples each time.
+
+### Why these distinctions matter
+
+A page with few readers can describe a very ordinary thing. A reverse definition between ordinary nouns, such as Food → Ingredient, counts as a close relationship even when the second page gets little traffic. A list ending in “and other ingredients” supplies weak evidence for a finish. A specific ingredient such as cheese can still complete the trip to Pizza.
+
+In contrast, someone who knows the name of the violinist aboard Titanic has found a real connection. A mention of the instrument is corroborated by the occupation given in both the article description and opening sentence. A reference to a prop during an accident on a film set offers much weaker evidence. The names of the articles in these examples do not appear in the scoring rules.
+
+## How to test a change
+
+Run `npm test` for offline checks. Run `node scripts/replay.mjs` for a slower review of the 109 intended transitions. Compare the proof, the selected meaning and the final decision separately. An earlier rejection should not hide a later regression. Also play whole routes in order, including auto-finishes, misfires, retries and games with no sample solution.
+
+A successful replay checks technical playability. To measure return play or how satisfying a reveal feels, use feedback from real players. Never present a Wikipedia-based score as a player percentile.

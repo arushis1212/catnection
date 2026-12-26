@@ -178,3 +178,20 @@ footer { max-width: 740px; margin: 28px auto 0; padding: 8px 16px; border-radius
 .week b { display: block; background: #fff4df; border-radius: 6px; padding: 4px 0; font-size: 16px; }
 .week .won { background: var(--sage); }
 .week span:last-child b { box-shadow: inset 0 0 0 2px var(--wood); }
+
+#ideas { display: grid; gap: 2px; margin: 9px 0 0; border: 2px solid var(--tan); border-radius: 15px; background: white; overflow: hidden; }
+#ideas button { display: block; text-align: left; padding: 7px 16px; line-height: 1.25; min-height: 42px; background: white; border: 0; overflow-wrap: anywhere; }
+#ideas button:hover, #ideas button[aria-selected=true] { background: var(--butter); }
+#stop[readonly] { background: var(--paper); }
+
+.discovery { text-align: left; padding: 16px 20px; border-radius: 16px 20px 22px 17px; background: #e3eff8; overflow-wrap: anywhere; }
+.discovery > b { font-size: 16px; color: #395778; }
+.discovery h3 { line-height: 1.4; margin: 4px 0 8px; font-size: 21px; }
+.discovery mark { background: white; color: inherit; border-radius: 6px; padding: 1px 5px; }
+#done .discovery .row { margin: 0; justify-content: flex-start; gap: 18px; }
+.discovery button:disabled { opacity: .6; }
+.discovery small { display: block; margin-top: 6px; }
+.discovery details { border-color: #adcbe0; }
+.discovery details p { padding-bottom: 0; }
+.receipt { display: grid; gap: 2px; margin-bottom: 14px; }
+.receipt small { color: var(--soft); }

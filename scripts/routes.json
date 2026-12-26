@@ -18,5 +18,8 @@
   {"start": "Shrek", "goal": "Roman Empire", "steps": ["Ogre", "Fairy tale", "Myth", "Venus", "Goddess", "Priest", "Pope", "Roman Empire"], "expected": "KKKCCKKK"},
   {"start": "Croissant", "goal": "Bruce Lee", "steps": ["French cuisine", "French onion soup", "Hors d'oeuvre", "Party", "Dance", "Action (philosophy)", "Cinema of China", "Action film", "Bruce Lee"], "expected": "KPKKKRRKK"},
   {"start": "Stonehenge", "goal": "Nachos", "steps": ["Rock (geology)", "Mortar and pestle", "Guacamole", "Nachos"], "expected": "KKKK"},
-  {"start": "Lego", "goal": "Joan of Arc", "steps": ["Game", "Cutting board", "Knife", "Vegetable", "Food", "Food and Drug Administration", "Government", "President of the United States", "Country", "French Revolution", "Joan of Arc"], "expected": "KRKKKKPKPPK"}
+  {"start": "Lego", "goal": "Joan of Arc", "steps": ["Game", "Cutting board", "Knife", "Vegetable", "Food", "Food and Drug Administration", "Government", "President of the United States", "Country", "French Revolution", "Joan of Arc"], "expected": "KRKKKKPKPPK"},
+  {"start": "Banana", "goal": "Isaac Newton", "steps": ["Agriculture", "Science", "Isaac Newton"], "expected": "PPK"},
+  {"start": "Pad thai", "goal": "Pizza", "steps": ["Food", "Ingredient", "Pizza"], "expected": "KPR"},
+  {"start": "Shrek", "goal": "Roman Empire", "steps": ["Castle", "Kingdom"], "expected": "KC"}
 ]
