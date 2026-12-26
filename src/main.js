@@ -5,7 +5,7 @@ import { createGame, lineOf, scoreOf } from './game.js'
 import { alignPosts, drawLine, letMousePull } from './line-view.js'
 import { layTable, playGame } from './play-view.js'
 import { showRoutes } from './routes-view.js'
-import { currentStreak, keepGoing, loadDaily, loadPeaceful, loadStats, recentWins, recordWin, saveDaily, savePeaceful } from './store.js'
+import { currentStreak, dailyUpdate, keepGoing, loadDaily, loadPeaceful, loadStats, recentWins, recordWin, saveDaily, savePeaceful } from './store.js'
 import { button, clearLives, clearBoard, markTab, say, ui } from './ui.js'
 import { count, startCounting } from './visits.js'
 import { createWiki } from './wiki.js'
@@ -77,19 +77,21 @@ function playInPeace(game, tab) {
 
 function dailyRecord(day, ended) {
   const stats = loadStats()
-  const streak = ended.status === 'won' ? currentStreak(stats, day) : 0
+  const streak = ended.status === 'won' && stats.lastWin === day ? currentStreak(stats, day) : 0
+  const isToday = day === dayNumber()
+  const next = isToday ? 'New pair at midnight.' : 'Today’s new pair is ready. Tap Daily to play.'
   const record = streak ? `${streak}-day streak · Best score ${stats.best}` : 'Daily scores'
   const wins = recentWins(day)
-  if (!wins.length) return 'New pair at midnight.'
+  if (!wins.length) return next
   const scores = Array.from({ length: 7 }, (_, i) => {
     const score = wins.find(win => win.day === day - 6 + i)?.score
     const date = new Date()
     date.setDate(date.getDate() - (dayNumber(date) - day) - 6 + i)
     const weekday = date.toLocaleDateString('en', { weekday: 'short' })
-    return el('span', {}, i === 6 ? 'Today' : weekday, el('b', { class: score ? 'won' : '' }, score ?? '–'))
+    return el('span', {}, i === 6 && isToday ? 'Today' : weekday, el('b', { class: score ? 'won' : '' }, score ?? '–'))
   })
   return el('div', {}, record, el('div', { class: 'week', 'aria-label': 'Last seven daily scores' }, ...scores),
-    el('small', {}, 'New pair at midnight.'))
+    el('small', {}, next))
 }
 
 function openDaily() {
@@ -98,14 +100,29 @@ function openDaily() {
   const label = `Daily #${day}`
   const [from, to] = pairForDay(day)
   const play = (game, isResumed = false) => {
-    view = playGame(wiki, game, {
+    let shown = isResumed ? game : null
+    const catchUp = () => {
+      const action = dailyUpdate(day, dayNumber(), shown)
+      if (action === 'finish') ui.daily.textContent = 'New daily'
+      if (action === 'advance') {
+        history.replaceState({}, '', HOME)
+        openDaily()
+      }
+      if (action === 'restore') openDaily()
+    }
+    const playing = playGame(wiki, game, {
       label,
-      url: HOME,
+      url: addressFor(from, to, 'play') + '&daily=' + day,
       welcome: currentStreak(loadStats(), day) ? `Your ${currentStreak(loadStats(), day)}-day streak` : 'Today’s challenge',
       isResumed,
       onStep: (step) => count(`/daily/${step}`),
       onChange: (next) => {
-        const isSaved = saveDaily(day, next)
+        const isSaved = saveDaily(day, next, shown)
+        if (!isSaved && day === dayNumber() && loadDaily(day)) {
+          openDaily()
+          return false
+        }
+        shown = next
         if (isSaved && next.status === 'won') recordWin(day, scoreOf(next))
         return isSaved
       },
@@ -114,6 +131,18 @@ function openDaily() {
       onAnswer: () => go(addressFor(from, to)),
       onNext: () => openRandom(),
     })
+    // Local dates account for both 23- and 25-hour days. Focus and pageshow
+    // also check for rollover when a background tab's timer was suspended.
+    const midnight = new Date()
+    midnight.setHours(24, 0, 0, 0)
+    const timer = setTimeout(catchUp, Math.max(0, midnight - Date.now()))
+    const stop = () => {
+      clearTimeout(timer)
+      ui.daily.textContent = 'Daily'
+      playing.stop()
+    }
+    view = { ...playing, catchUp, stop }
+    catchUp()
   }
   const saved = loadDaily(day)
   if (saved) return play(saved, true)
@@ -125,14 +154,15 @@ function openDaily() {
 }
 
 /** `kind` says where the pair came from: a challenge link, the random button or the form. */
-function openGame(from, to, { kind, tab }) {
+function openGame(from, to, { kind, tab, sprint }) {
   const wiki = leave(tab)
   const label = 'Just for fun'
   showDealing(from, to, label)
   return start(wiki, () => resolvePair(wiki, from, to), (game) => {
     const pair = [game.from.title, game.to.title]
-    view = playGame(wiki, game, {
+    view = playGame(wiki, sprint ? { ...game, sprint: true } : game, {
       label,
+      welcome: sprint ? 'Five-photo sprint' : 'Ready?',
       url: addressFor(...pair, 'play'),
       onStep: (step) => count(`/${kind}/${step}`),
       onChange: () => true,
@@ -141,7 +171,7 @@ function openGame(from, to, { kind, tab }) {
       onAnswer: () => go(addressFor(...pair)),
       onNext: () => openRandom(),
     })
-  }, (error) => offerRetry(error, () => openGame(from, to, { kind, tab })))
+  }, (error) => offerRetry(error, () => openGame(from, to, { kind, tab, sprint })))
 }
 
 /** No clock, no lives and no limit. The line is saved as it grows, so it opens where it was left. */
@@ -153,7 +183,7 @@ function openPeace(from, to, { tab }) {
     let shown = game
     const playing = playGame(wiki, game, {
       label,
-      url: addressFor(...pair, 'play'),
+      url: addressFor(...pair, 'peace'),
       onStep: (step) => count(`/peace/${step}`),
       onChange: (next) => {
         shown = next
@@ -221,8 +251,17 @@ function openAddress() {
   ui.from.value = from
   ui.to.value = to
   if (params.has('play')) {
+    const sprint = params.get('sprint') === '1'
+    // Only the matching, current puzzle can count for today's streak. Past
+    // challenges and shared sprints remain playable as independent rounds.
+    const today = dayNumber()
+    const pair = pairForDay(today)
+    if (!sprint && params.get('daily') === String(today) && from === pair[0] && to === pair[1]) {
+      count('/daily')
+      return openDaily()
+    }
     count(`/${kind}`)
-    return openGame(from, to, { kind, tab })
+    return openGame(from, to, { kind, tab, sprint })
   }
   if (params.has('peace')) {
     count('/peace')
@@ -249,7 +288,7 @@ ui.pair.addEventListener('submit', (event) => {
 ui.line.addEventListener('scroll', () => alignPosts(ui.line), { passive: true })
 letMousePull(ui.line)
 addEventListener('popstate', openAddress)
-for (const moment of ['storage', 'focus']) addEventListener(moment, () => view?.catchUp?.())
+for (const moment of ['storage', 'focus', 'pageshow']) addEventListener(moment, () => view?.catchUp?.())
 
 let lastWidth = ui.line.clientWidth
 new ResizeObserver(() => {

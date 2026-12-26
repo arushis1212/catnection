@@ -13,7 +13,9 @@ export function compareLink(game, home) {
   const titles = line(game)
   const fragment = encodeURIComponent(JSON.stringify(titles))
   if (fragment.length > MAX_FRAGMENT || titles.length > 42 || titles.some(t => t.length > 150)) return null
-  const params = new URLSearchParams({ from: titles[0], to: titles.at(-1), play: '1' })
+  const params = new URLSearchParams({ from: titles[0], to: titles.at(-1) })
+  params.set(game.isPeaceful ? 'peace' : 'play', '1')
+  if (game.sprint && !game.isPeaceful) params.set('sprint', '1')
   return home + '?' + params + '#route=' + fragment
 }
 

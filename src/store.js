@@ -31,18 +31,32 @@ function write(key, value) {
   }
 }
 
-export function loadDaily(day) {
-  const saved = read(GAME_KEY)
+export function loadDaily(day, saved = read(GAME_KEY)) {
   return saved?.day === day && isGame(saved.game) ? saved.game : null
 }
 
-/** Saves unless today's game already ended in another tab. Returns whether it counted. */
-export function saveDaily(day, game) {
-  if (read(GAME_KEY)?.day > day) return false
-  const saved = loadDaily(day)
-  const isAlreadyOver = saved !== null && saved.status !== 'playing'
-  if (!isAlreadyOver) write(GAME_KEY, { day, game })
-  return !isAlreadyOver
+// Compare the same representation we persist. A route alone misses a timeout,
+// a change of mode or a different final result with the same stops.
+const sameGame = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Leave an active game intact across midnight. New and finished boards can
+ * roll forward, while another tab's progress on the same day takes precedence. */
+export function dailyUpdate(day, today, shown) {
+  if (day !== today) return shown?.status === 'playing' ? 'finish' : 'advance'
+  const latest = loadDaily(day)
+  return latest && !sameGame(shown, latest) ? 'restore' : 'stay'
+}
+
+/** expected is the state seen before this move, or null on a fresh start.
+ * A delayed answer or timeout must not overwrite a newer game in another tab. */
+export function saveDaily(day, game, expected) {
+  const stored = read(GAME_KEY)
+  if (stored?.day > day) return false
+  const saved = loadDaily(day, stored)
+  if (saved && saved.status !== 'playing') return false
+  if (expected !== undefined && !sameGame(saved, expected)) return false
+  write(GAME_KEY, { day, game })
+  return true
 }
 
 /** A streak is alive if the last win was today or yesterday. */

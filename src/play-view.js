@@ -41,6 +41,9 @@ export function layTable(label, isPeaceful = false) {
   showMood('awake')
   ui.tag.textContent = progress(label, { isPeaceful, stops: [] })
   ui.welcome.textContent = 'Ready?'
+  ui.sprint.hidden = false
+  ui.sprint.textContent = 'Try the five-photo sprint'
+  ui.start.textContent = 'Start'
   ui.sprint.disabled = true
   ui.start.disabled = true
   ui.peace.disabled = true
@@ -99,7 +102,8 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     ui.ready.hidden = isOver || hasStarted
     ui.welcome.textContent = hasBegun ? (game.sprint ? 'Resume your sprint' : 'Ready to continue?') : welcome
     ui.sprint.hidden = hasBegun
-    ui.start.textContent = hasBegun ? 'Continue' : 'Start'
+    ui.start.textContent = hasBegun ? 'Continue' : game.sprint ? 'Start sprint' : 'Start'
+    ui.sprint.textContent = game.sprint ? 'Play without a photo limit' : 'Try the five-photo sprint'
     ui.guess.hidden = isOver || !hasStarted
     ui.clock.hidden = isOver || !hasStarted || game.isPeaceful
     ui.tools.hidden = isOver || !hasStarted || !(game.stops.length || game.isPeaceful)
@@ -158,6 +162,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   function begin() {
     // Saving straight away marks the day as begun, so a reload is not counted as a new start.
     if (!hasBegun && onChange(game)) onStep('started')
+    if (signal.aborted) return
     hasBegun = true
     hasStarted = true
     say('')
@@ -182,6 +187,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     ui.choices.hidden = true
     ui.choices.replaceChildren()
     const doesCount = onChange(game)
+    if (signal.aborted) return
     show(newest)
     if (game.status === 'playing' && hasStarted) {
       clock.restart()
@@ -240,12 +246,13 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   async function guess(event, confirmed = false) {
     event?.preventDefault()
     const text = ui.stop.value.trim()
-    if (!text || isBusy || game.status !== 'playing') return
+    if (!text || isBusy || !hasStarted || game.status !== 'playing' || !clock.submit()) return
     clearTimeout(grace)
     grace = 0
     ui.choices.hidden = true
     isBusy = true
-    clock.pause()
+    clearTimeout(typing)
+    ui.stop.readOnly = true
     ui.peg.disabled = true
     ui.undo.disabled = true
     say('Asking Wikipedia…')
@@ -255,6 +262,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
       if (signal.aborted) return
       isBusy = false
       apply(call)
+      if (signal.aborted) return
       if (call.kind !== 'unsure') ui.stop.value = ''
       ui.ideas.replaceChildren()
     } catch (error) {
@@ -265,6 +273,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
       say(error.message, true)
     } finally {
       if (!signal.aborted) {
+        ui.stop.readOnly = false
         ui.peg.disabled = false
         ui.undo.disabled = !canTakeBack(game)
         if (game.status === 'playing' && !grace) clock.resume()
@@ -289,7 +298,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   }
 
   function undo() {
-    if (isBusy) return
+    if (isBusy || !hasStarted || !canTakeBack(game) || !clock.submit()) return
     say('Down it comes.')
     update(takeBack(game))
     // The button just left with the last photo, so the keyboard needs somewhere to be.
@@ -297,11 +306,12 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   }
 
   clearBoard()
+  ui.stop.readOnly = false
   ui.stop.value = ''
   ui.peg.disabled = false
   ui.sprint.disabled = false
   ui.sprint.addEventListener('click', () => {
-    game = { ...game, sprint: true }
+    game = { ...game, sprint: !game.sprint }
     begin()
   }, { signal })
   ui.start.disabled = false

@@ -17,6 +17,7 @@ export function createClock({ seconds, onTick, onEnd, now = () => performance.no
     cancel(timer)
   }
   function tick() {
+    if (startedAt === null) return
     const ms = remaining()
     onTick(ms / full, Math.ceil(ms / 1000))
     if (ms > 0) return
@@ -34,8 +35,18 @@ export function createClock({ seconds, onTick, onEnd, now = () => performance.no
     left = full
     resume()
   }
-  return { pause, resume, restart }
+  // A throttled interval may not have delivered its last tick. Take the
+  // timestamp before a network lookup so only thinking time counts.
+  function submit() {
+    if (startedAt !== null && remaining() === 0) {
+      tick()
+      return false
+    }
+    pause()
+    return left > 0
+  }
+  return { pause, resume, restart, submit }
 }
 
 /** Stands in for the clock in peace mode, where time never runs out. */
-export const NO_CLOCK = { pause() {}, resume() {}, restart() {} }
+export const NO_CLOCK = { pause() {}, resume() {}, restart() {}, submit: () => true }

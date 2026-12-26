@@ -54,6 +54,12 @@ export function scoreOf({ status, stops }) {
 export const degreesText = (n) => `${n} ${n === 1 ? 'degree' : 'degrees'}`
 
 export function shareText(game, label, url) {
+  if (game.sprint && !game.isPeaceful) {
+    label += ' · Sprint'
+    const challenge = new URL(url)
+    challenge.searchParams.set('sprint', '1')
+    url = challenge.href
+  }
   const squares = game.stops.map((s) => tierFor(s.points).square).join('')
   const result = game.status === 'won'
     ? `${scoreOf(game)} points in ${degreesText(game.stops.length + 1)}`
