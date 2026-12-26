@@ -165,6 +165,48 @@ function distanceBonus(overlap) {
   return 10
 }
 
+// A single unlinked word is weak evidence on its own. Look for the exact
+// subject in prose and corroboration in the surrounding explanation.
+function exactMention(source, subject, leg) {
+  if (!leg || leg.article !== source.title || !leg.label || backgroundReference(leg)) return false
+  const word = base(subject.title)
+  const label = leg.label.toLowerCase()
+  if (label !== word && label !== word + 's') return false
+  // A parenthetical aside may negate a different example. Keep negations
+  // around the matched word itself, including when it is inside brackets.
+  const prose = part => (part ?? '').replace(/\([^()]*\)/g, '')
+  const line = prose(leg.before) + label + prose(leg.after)
+  return line.length >= 25 && !/\b(?:not|never|without|unrelated|unlike|rather than)\b/i.test(line) &&
+    !/^-free\b/.test(leg.after) && line.split(', ').length < 6
+}
+
+function sharedDetails(from, next, leg) {
+  const topics = new Set(from.links.map(l => l.target))
+  const text = leg.before + leg.label + leg.after
+  const details = new Set()
+  for (const { target } of next.links) {
+    if (!topics.has(target)) continue
+    const term = base(target)
+    if (term.length < 4 || EVERYDAY_WORDS.has(term) || term === base(from.title) || term === base(next.title)) continue
+    if (named({ title: target }, text)) details.add(term)
+    if (details.size >= 2) return true
+  }
+  return false
+}
+
+// The two endpoint articles must independently describe the same bridge.
+// Common hubs, opening definitions and close neighbours are filtered by
+// the caller. A recurring process can still be surprising across fields.
+function independentBridge(from, next, goal, leg, arrival, overlap, repeated) {
+  if (!goal || !exactMention(goal, next, arrival) || obvious(goal, from)) return false
+  const across = topicOverlap(from, goal)
+  if (across.fraction >= 0.02 || across.shared >= 5) return false
+  const process = /ing$/.test(leg.label) &&
+    /\b(?:resist|tolerate|withstand|protected from|survive|undergo) (?:the )?$/i.test(leg.before)
+  if (process) return true
+  return !repeated && overlap.shared >= 2 && topicOverlap(next, goal).shared >= 2
+}
+
 function familiarMove(from, next, leg, overlap, reverse, use) {
   if (['Sold as', 'Class rule', 'Team size', 'Namesake'].includes(leg.relation)) return true
   if (leg.relation === 'Fraction') return false
@@ -191,17 +233,25 @@ export function scoreMove(from, next, leg, views, previous, goal, arrival) {
   const refinement = (leg.article === from.title || leg.article === next.title) && narrower(from, next)
   const generic = broad(next) || regional
   const counted = leg.relation === 'Count'
-  const use = specificUse(leg)
+  // A proper name containing the previous word can describe a deliberate
+  // design in a different field. A title match alone is insufficient.
+  const design = !ordinarySubject(next) && named(from, next.title) && exactMention(next, from, leg) &&
+    /\b(?:in the shape of|shaped like|modelled on|modeled on|resembling) (?:an? |the )?$/i.test(leg.before)
+  const sameTitle = arrival && goal && base(next.title) === base(goal.title)
+  const use = design || specificUse(leg)
   const background = backgroundReference(leg) || leg.relation === 'Namesake'
   const work = namedWork(next) && leg.article === next.title && !broad(from)
   const plotDetail = leg.article === next.title && /\b(?:video game|film|novel|comic strip|television series)\b/i.test(next.description)
     && /\b(?:players?|protagonist|collectibles?|weapons?|opponents?|characters?|plot|steal|steals)\b/i.test(leg.before + leg.after)
-  const familiar = refinement || counted || familiarMove(from, next, leg, overlap, reverse, use)
+  const familiar = sameTitle || refinement || counted || (!design && familiarMove(from, next, leg, overlap, reverse, use))
   const direct = leg.relation && leg.relation !== 'In context'
   const detail = recurringDetail(from, next, leg)
   const compound = /^ (?:indicators?|products?|market|industry|companies)\b/i.test(leg.after) && !leg.isMutual
+  const specific = !generic && !trait && !opening && !familiar && !compound && !background && exactMention(from, next, leg)
+  const context = specific && !repeated && overlap.shared >= 2 && sharedDetails(from, next, leg)
+  const bridge = specific && independentBridge(from, next, goal, leg, arrival, overlap, repeated)
   const concrete = !background && !compound && (leg.descriptive || leg.wikiquote || leg.related || leg.wikidata || direct ||
-    use || leg.isMutual || reverse || (leg.cost && !leg.isPassing) || occupation(from, next, leg) || detail || work || plotDetail)
+    use || leg.isMutual || reverse || (leg.cost && !leg.isPassing) || occupation(from, next, leg) || detail || work || plotDetail || context)
   const thin = !concrete && !opening && !trait && !repeated && overlap.shared < 2
   const distinct = concrete && !generic && !trait && !opening && !repeated && !familiar
   const progress = distinct && goal && !obvious(goal, from) && (arrival || closerToGoal(from, next, goal))
@@ -212,11 +262,12 @@ export function scoreMove(from, next, leg, views, previous, goal, arrival) {
   if (trait) add('Defining trait', -29)
   else if (opening) add('In the opening description', -24)
   else if (repeated) add('Repeated in this article', -14)
-  if (familiar) add('Closely related topics', -6)
+  if (familiar) add(sameTitle ? 'Same title as the goal' : 'Closely related topics', -6)
   if (generic) add(regional ? 'Broad geographic region' : 'Everyday term', regional ? -9 : -5)
   if (refinement && !opening && !repeated) add('More specific form of the same term', -15)
   if (distinct) {
-    add(detail ? 'Recurring detail in the work' : plotDetail ? 'Detail from the story or game' : use ? 'A specific use' : 'Specific connection', 12)
+    add(detail ? 'Recurring detail in the work' : plotDetail ? 'Detail from the story or game' : use ? 'A specific use' :
+      context ? 'Shared details in the quote' : 'Specific connection', 12)
     const distance = distanceBonus(overlap)
     if (distance) add('Different subject matter', distance)
     const rarity = Math.round((pointsFor(views) - MIN_POINTS) / 15)
@@ -226,20 +277,25 @@ export function scoreMove(from, next, leg, views, previous, goal, arrival) {
       add(arrival ? 'Bridge to the goal' : 'Closer to the goal’s topic', shortcut ? 6 : 15)
     }
     if (pivot) add('Change of subject', 7)
-  } else if (concrete && !opening && !trait && !generic && !refinement && !counted && use) {
+  } else if (bridge) {
+    add('Both articles describe this bridge', 15)
+    const distance = distanceBonus(overlap)
+    if (distance) add('Different subject matter', distance)
+  } else if (concrete && !opening && !trait && !generic && !refinement && !counted && !sameTitle && use) {
     add('A specific use', 12)
   }
-  if (familiar && !refinement && !opening && !trait && !generic && !counted && concrete && goal &&
+  if (familiar && !sameTitle && !refinement && !opening && !trait && !generic && !counted && concrete && goal &&
       !obvious(goal, from) && closerToGoal(from, next, goal)) {
     add('Closer to the goal’s topic', 12)
   }
 
   const total = breakdown.reduce((sum, [, n]) => sum + n, 0)
-  const limit = background ? 25 : thin ? 35 : !concrete ? 45 : MAX_POINTS
+  const limit = background ? 25 : bridge ? MAX_POINTS : thin ? 35 : !concrete ? 45 : MAX_POINTS
   const points = Math.min(limit, Math.max(MIN_POINTS, total))
   if (points !== total) add(points > total ? 'Minimum score' : 'Limited evidence', points - total)
   const reason = counted ? 'A number in the description' :
     leg.relation === 'Fraction' ? 'A fraction in the definition' :
+    sameTitle ? 'Same title as the goal' : bridge ? 'Bridge to the goal' :
     trait ? 'A defining trait' : opening ? 'In the opening description' : repeated ? 'Repeated in this article' :
     regional ? 'A geographic connection' : refinement ? 'A more specific term' :
     background ? 'Background detail' : thin ? 'A mention in the text' :

@@ -65,6 +65,17 @@ const option = page => ({ title: page.title, description: page.description ?? ''
 const directProof = (a, b) => activityProof(a, b) || eventProof(a, b) || habitatProof(a, b) || equipmentProof(a, b)
 const supportedAction = (a, b) => directProof(a, b) || directProof(b, a)
 
+// Separate an explicit medium from a player's title without treating every
+// multi-word miss as a request to look for other meanings.
+const media = { movie: 'film', 'tv show': 'tv series', 'television series': 'tv series' }
+function workQualifier(text) {
+  const match = /^(.+?) (?:(\d{4}) )?(film|movie|book|novel|song|album|video game|tv show|tv series|television series)$/i.exec(text)
+  if (!match || !/[\p{L}\p{N}]/u.test(match[1])) return
+  const [, name, year, medium] = match
+  const kind = medium.toLowerCase()
+  return { name, year, kind: media[kind] ?? kind }
+}
+
 function finishTie(a, b) {
   const link = sentenceLink(a, b)
   if (canFinish(link)) return link
@@ -269,6 +280,17 @@ export function createReferee(wiki) {
     const choices = (first) => [...new Set([first, ...candidates])].filter(p => p.title !== end.title)
       .slice(0, 3).map(option)
     const named = candidates.filter(page => namesMeaning(current, page, guess))
+    // Several types can use the same shortened name. An article about one
+    // of them linking back to us doesn't say which type the player meant.
+    if (offerChoices) {
+      const suffix = ' ' + guess.toLowerCase()
+      const types = named.filter(p => p.title !== end.title && p.title.toLowerCase().endsWith(suffix))
+      if (types.length > 1 && !named.some(p => p.title.toLowerCase() === guess.toLowerCase())) {
+        const linked = types.filter(p => current.links.some(l => l.target === p.title && l.label.toLowerCase() === guess.toLowerCase()))
+        if (linked.length !== 1) return { choices: types.slice(0, 3).map(option) }
+        return linked[0].title
+      }
+    }
     const links = named.filter((page) => findLink(current, page))
     const mentions = named.filter((page) => !links.includes(page) && findName(current, page))
     const connected = links.length ? links : mentions
@@ -317,20 +339,36 @@ export function createReferee(wiki) {
     const exact = linked.filter(({ link }) => link.label.toLowerCase() === current.title.toLowerCase())
     if (exact.length === 1) return exact[0].page
     if (linked.length === 1 || (linked.length > 1 && linked[0].link.cost + 2 < linked[1].link.cost)) return linked[0].page
-    const modifier = /ing$/i.test(leg.label) && /^ (?!the |a |an |those |these |to |of |in )[a-z]+\b/.test(leg.after)
+    const modifier = /ing$/i.test(leg.label) && /^ (?!(?:the|an?|those|these|to|of|in|by|during|from|with|for|at|on) )[a-z]+\b/.test(leg.after)
     const quoted = /["“]$/.test(leg.before) && /^["”]/.test(leg.after)
     const ordinary = page.everydayNames.includes(leg.label.toLowerCase())
     const lead = current.sentences.slice(0, 3).join(' ').toLowerCase()
     const subject = new RegExp(`\\b${escapePattern(current.title)}s?\\b`, 'i')
     const background = ordinary && !lead.includes(leg.label.toLowerCase()) && !subject.test(leg.before)
-    if (linked.length || modifier || quoted || background || finishTie(page, end)) return null
+    if (linked.length || modifier || quoted || background) return null
+    // When a bare word could decide the game, one mention is risky.
+    // Two distinct descriptions of a process, each using its full name
+    // as a noun, are stronger than e.g. a repeated "baking soda".
+    if (finishTie(page, end)) {
+      if (!/^[a-z]{3,}ing$/.test(leg.label) || leg.label !== page.title.toLowerCase()) return null
+      const process = new RegExp('\\b(?:from|against|during|undergo|tolerate|withstand|prevent|resist) ' +
+        leg.label + '(?=[,.;]| (?:by|during|of|in|at|from|with) )')
+      if (new Set(current.sentences.filter(line => process.test(line))).size < 2) return null
+    }
     return page
   }
 
   async function resolveGuess(game, here, guess) {
-    const known = opened.get(normalizeTitle(guess))
-    if (known) return { title: known.title, isExact: true }
-    let lookup = await wiki.lookup(guess)
+    const typed = normalizeTitle(guess)
+    const known = opened.get(typed)
+    const work = workQualifier(typed)
+    if (known && (!work || known.title === typed)) return { title: known.title, isExact: true }
+    let lookup = await wiki.lookup(guess, { work })
+    if (lookup.works) {
+      const choices = lookup.works.filter(page => !whyTooBroad(page.title)).slice(0, 3).map(option)
+      if (!choices.length) return { ambiguous: true }
+      return choices.length === 1 ? { found: choices[0].title } : { choices }
+    }
     let meaning = guess
     if (!lookup.isExact && guess.includes(' ')) {
       const [current] = await open([here])

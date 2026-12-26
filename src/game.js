@@ -56,6 +56,19 @@ export function scoreOf({ status, stops }) {
 
 export const degreesText = (n) => `${n} ${n === 1 ? 'degree' : 'degrees'}`
 
+// Only compare timed attempts in this run of the same pair. No extra
+// storage, daily attempts or changes to the score of an individual round.
+export function rematchResult(game, target = 0) {
+  if (game.isPeaceful || game.status === 'playing') return null
+  const score = scoreOf(game)
+  const best = Math.max(score, target)
+  if (!best) return null
+  const gain = score - target
+  const message = !target ? '' : gain > 0 ? `You beat your best by ${gain} ${gain === 1 ? 'point' : 'points'}!` :
+    gain === 0 ? 'You matched your best!' : `Your best is still ${target}.`
+  return { best, message }
+}
+
 export function shareText(game, label, url) {
   if (game.sprint && !game.isPeaceful) {
     label += ' · Sprint'

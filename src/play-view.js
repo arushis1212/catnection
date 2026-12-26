@@ -1,9 +1,9 @@
 import { attachSuggestions } from './suggestions.js'
 import { canNudge, goalPrompt, nudge } from './nudge.js'
 import { compareLink, recap } from './recap.js'
-import { NO_CLOCK, createClock } from './clock.js'
+import { NO_CLOCK, createClock, needsRetryTime } from './clock.js'
 import { el } from './dom.js'
-import { MAX_LIVES, MAX_STOPS, addMiss, addStop, arrive, canTakeBack, degreesText, lineOf, scoreOf, shareText, takeBack } from './game.js'
+import { MAX_LIVES, MAX_STOPS, addMiss, addStop, arrive, canTakeBack, degreesText, lineOf, rematchResult, scoreOf, shareText, takeBack } from './game.js'
 import { drawLine, drawLives } from './line-view.js'
 import { tierFor } from './points.js'
 import { createReferee } from './referee.js'
@@ -60,7 +60,7 @@ export function layTable(label, isPeaceful = false) {
  * and "shared", an onPeace hook that carries the line on in peace mode, and what to
  * offer when it is over. A peaceful game has no clock, so it needs no Start either.
  */
-export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isResumed = false, onChange, onStep, onPeace, endNote, onAnswer, onNext }) {
+export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isResumed = false, onChange, onStep, onPeace, endNote, onAnswer, onNext, onRematch, target = 0 }) {
   let game = firstGame
   let isBusy = false
   let hasStarted = firstGame.isPeaceful
@@ -137,11 +137,11 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     drawLives(ui.lives, game.lives, MAX_LIVES)
     showMood(isOver ? (game.status === 'won' ? 'happy' : 'asleep') : 'awake')
     hang(newest)
-    ui.tag.textContent = isOver ? label : progress(label, game)
+    ui.tag.textContent = isOver ? label : progress(target && hasStarted ? `Beat ${target} points` : label, game)
     ui.ask.textContent = `What’s connected to ${here()}?`
     ui.ready.hidden = isOver || hasStarted
     ui.welcome.textContent = hasBegun ? (game.sprint ? 'Resume your sprint' : 'Ready to continue?') : welcome
-    ui.sprint.hidden = hasBegun
+    ui.sprint.hidden = hasBegun || target > 0
     ui.start.textContent = hasBegun ? 'Continue' : game.sprint ? 'Start sprint' : 'Start'
     ui.sprint.textContent = game.sprint ? 'Play without a photo limit' : 'Try the five-photo sprint'
     ui.guess.hidden = isOver || !hasStarted
@@ -162,12 +162,15 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
       : [el('h2', {}, game.lives ? 'You ran out of photos' : 'All your kittens fell asleep'),
         el('p', {}, 'You can still get there in peace: no timer, no photo limit and no way to lose.')]
     const rescue = hasWon ? [] : [button('Keep going', () => onPeace(game), true)]
+    const match = onRematch && rematchResult(game, target)
+    const replay = match && match.best < 100
+      ? [button(`Beat ${match.best} on this pair`, () => onRematch(!!game.sprint, match.best))] : []
     const comparison = hasWon && compareLink(game, location.origin + location.pathname)
-    ui.done.replaceChildren(...headline, el('div', {}, endNote(game)), el('div', { class: 'row small' },
+    ui.done.replaceChildren(...headline, el('div', {}, match?.message || endNote(game)), el('div', { class: 'row small' },
       ...rescue, button('Share score', () => share(), hasWon),
       ...(comparison ? [button('Share my route', () => share(comparison))] : [])),
       ...(hasWon ? recap(game, location.hash) : []),
-      el('div', { class: 'row small' }, button('Show other routes', () => onAnswer(hasWon ? lineOf(game) : undefined)),
+      el('div', { class: 'row small' }, ...replay, button('Show other routes', () => onAnswer(hasWon ? lineOf(game) : undefined)),
         button('Play a random one', onNext)))
     ui.done.hidden = false
   }
@@ -196,6 +199,11 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
 
   /** Puts the keyboard where the player needs it next. */
   function focusNext() {
+    if (!ui.choices.hidden && ui.choices.firstElementChild) {
+      ui.choices.firstElementChild.focus({ preventScroll: true })
+      ui.choices.scrollIntoView({ block: 'nearest' })
+      return
+    }
     const waiting = hasStarted ? ui.stop : ui.start
     const next = game.status === 'playing' ? waiting : ui.done
     next.focus({ preventScroll: true })
@@ -295,11 +303,10 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     ui.undo.disabled = true
     say('Asking Wikipedia…')
     hang()
-    let clarifying = false
+    let call
     try {
-      const call = await judge(game, text, { confirmed })
+      call = await judge(game, text, { confirmed })
       if (signal.aborted) return
-      clarifying = call.kind === 'choose' || call.kind === 'unsure'
       isBusy = false
       apply(call)
       if (signal.aborted) return
@@ -316,7 +323,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
         ui.stop.readOnly = false
         ui.peg.disabled = false
         ui.undo.disabled = !canTakeBack(game)
-        if (game.status === 'playing') clock.resume({ clarifying })
+        if (game.status === 'playing') clock.resume({ clarifying: needsRetryTime(call) })
         focusNext()
       }
     }
@@ -349,6 +356,16 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   ui.peek.addEventListener('click', () => onAnswer(), { signal })
   ui.guess.addEventListener('submit', guess, { signal })
   ui.stop.addEventListener('input', () => { ui.choices.hidden = true }, { signal })
+  ui.choices.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      ui.choices.hidden = true
+      ui.stop.focus()
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const next = event.key === 'ArrowDown' ? event.target.nextElementSibling : event.target.previousElementSibling
+      next?.focus()
+    }
+  }, { signal })
   const clearIdeas = attachSuggestions(ui.stop, ui.ideas, {
     signal, lookup: wiki.suggest, context: () => judge.linksFor(here()),
     played: () => [game.from.title, ...game.stops.map(s => s.title)],

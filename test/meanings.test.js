@@ -20,6 +20,34 @@ function play(start, guess, meanings, { primary, goal = destination } = {}) {
   return judge(createGame(start, goal), guess)
 }
 
+test('several qualified readings of the same noun need a choice before earning a move', async () => {
+  const start = page('Sound', 'Sound travels in waves.')
+  const human = page('Human echolocation', 'People use [[Sound]] for orientation.', ['Echolocation (human)'])
+  const animal = page('Animal echolocation', 'Animals produce calls.', ['Echolocation (animal)'])
+  const album = page('Echolocation (album)', 'A musical recording.')
+  const result = await play(start, 'echolocation', [start, human, animal, album])
+  assert.equal(result.kind, 'choose')
+  assert.deepEqual(result.choices.map(c => c.title), [human.title, animal.title])
+  const linked = page('Click', 'A signal for [[Animal echolocation|echolocation]].')
+  assert.equal((await play(linked, 'echolocation', [human, animal])).stop.title, animal.title)
+})
+
+test('a process followed by a preposition differs from an adjective before another noun', async () => {
+  const links = term => Array.from({ length: 15 }, (_, i) => '[[' + term + ' ' + i + ']]').join(' ')
+  const primary = page('Freezing', 'A process of freezing liquids. Rapid freezing produces tiny crystals. ' + links('Topic'))
+  const tryPhrase = phrase => play(page('Amphibian', phrase + ' ' + links('Species')),
+    'freezing', [page('Freezing (novel)', 'A work of fiction.')], { primary })
+  assert.equal((await tryPhrase('They are protected from freezing by glucose.')).kind, 'stop')
+  assert.equal((await tryPhrase('They live in freezing weather.')).kind, 'refused')
+  const freeze = text => play(page('Amphibian', text + ' ' + links('Species')),
+    'freezing', [page('Freezing (novel)', 'A work of fiction.')],
+    { primary, goal: page('Dessert', 'Dessert is made by [[Freezing]].') })
+  const once = 'They are protected from freezing by glucose.'
+  assert.equal((await freeze(once)).kind, 'refused')
+  assert.equal((await freeze(once + ' ' + once)).kind, 'refused')
+  assert.equal((await freeze(once + ' These frogs can withstand freezing during winter.')).kind, 'stop')
+})
+
 test('an explicitly linked subject may offer its short name from the definition', async () => {
   const start = page('Panel', 'It is made from [[Petroleum]] and crude oil.')
   const options = { primary: page('Oil', 'A liquid.') }

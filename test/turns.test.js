@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createClock } from '../src/clock.js'
+import { createClock, needsRetryTime } from '../src/clock.js'
 import { shareText, createGame, inPeace } from '../src/game.js'
 import { compareLink } from '../src/recap.js'
 
@@ -87,6 +87,29 @@ test('a clarification near the buzzer gets five seconds once, never a fresh turn
   assert.ok(clock.submit())
   clock.resume({ clarifying: true })
   assert.equal(left, 5)
+})
+
+test('a failed lookup and a clarification share one grace period per countdown', () => {
+  let time = 0, left
+  const clock = createClock({
+    seconds: 45, now: () => time, every() {}, cancel() {}, onEnd: () => assert.fail('Unexpected timeout'),
+    onTick: (_, value) => { left = value },
+  })
+  clock.restart()
+  time = 44950
+  assert.ok(clock.submit())
+  time += 30000
+  clock.resume({ clarifying: needsRetryTime(undefined) })
+  assert.equal(left, 5)
+  time += 4300
+  assert.ok(clock.submit())
+  clock.resume({ clarifying: needsRetryTime({ kind: 'choose' }) })
+  assert.equal(left, 1)
+  for (const reason of ['ambiguous', 'uncertain', 'tried', 'weak', 'place', 'date', 'topic']) {
+    assert.equal(needsRetryTime({ kind: 'refused', reason }), ['ambiguous', 'uncertain'].includes(reason))
+  }
+  assert.equal(needsRetryTime({ kind: 'unsure' }), true)
+  assert.equal(needsRetryTime({ kind: 'repeat' }), false)
 })
 
 test('a late click triggers timeout exactly once even if the browser delayed the tick', () => {

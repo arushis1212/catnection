@@ -16,10 +16,13 @@ Surprising connections, a standout move and a short route can all boost your sco
 - You get three kittens and 45 seconds per photo. Only the optional sprint limits you to five photos. A wrong guess sends a kitten to sleep. Trying the same article again at that stop costs nothing, even under another name.
 - Or play in peace, with no timer, no photo limit and no way to lose. You can also carry on in peace after losing.
 - Outside sprint mode, “Stuck?” can give a clue from the current article after a miss, timeout or three stops. On the last kitten or after five photos, Daily and Random also offer a question to help you work backwards from the goal. The clock keeps running and clues cost no points or lives.
-- If the game asks you to confirm a spelling or choose between meanings in the final five seconds, you get five seconds to respond. This can happen once per countdown.
+- A late clarification, unclear ruling or failed lookup leaves you at least five seconds to respond. This can happen once per countdown. Add a medium such as “movie” or “book” to narrow a title. Use the arrow keys to navigate choices, Enter to check one or Escape to type something else.
+- Win a timed Random or custom game and you can try to beat your score on the same pair. The best score carries through rematches until you leave or reload the page. Daily attempts and the queue of unseen Random pairs stay intact.
 - “Show other routes” first checks known routes against current Wikipedia articles and the same referee used in play. If a route stops working, the game can search for new ones. “Look for others” starts a wider search.
 
 ## Scoring and suggestions
+
+A move can earn extra credit when the two articles on either side of it independently explain the connection. The scorer also checks for specific details shared by the articles in the quoted passage, even when Wikipedia leaves a key word unlinked. A film that repeats the goal's title earns less than an unexpected connection across subjects.
 
 [Design notes and the evidence behind the changes](docs/game-design.md) cover spelling, article familiarity, score breakdowns and the daily pick. After a win you can reveal the pick without affecting your score. Shared score links pin the pair and preserve sprint or peace mode.
 

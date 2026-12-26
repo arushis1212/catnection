@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_STOPS, addMiss, addStop, createGame, isGame, scoreOf, shareText, takeBack } from '../src/game.js'
+import { MAX_STOPS, addMiss, addStop, createGame, isGame, rematchResult, scoreOf, shareText, takeBack } from '../src/game.js'
 import { pointsFor, tierFor } from '../src/points.js'
 import { dayNumber, pairForDay } from '../src/daily.js'
 import { createClock } from '../src/clock.js'
@@ -10,6 +10,21 @@ import { currentStreak, loadDaily, loadStats, nextStreak, recordWin, saveDaily }
 const leg = { article: 'A', before: '', label: 'x', after: '' }
 const stop = (title, points = 50) => ({ title, points, image: '', leg })
 const fresh = () => createGame({ title: 'A' }, { title: 'B' })
+
+test('a timed rematch tracks the highest score without affecting points or saved results', () => {
+  const game = addStop(fresh(), { ...stop('C'), reason: 'A specific use' }, leg)
+  const before = JSON.stringify(game)
+  assert.deepEqual(rematchResult(game), { best: 55, message: '' })
+  assert.deepEqual(rematchResult(game, 54), { best: 55, message: 'You beat your best by 1 point!' })
+  assert.deepEqual(rematchResult(game, 55), { best: 55, message: 'You matched your best!' })
+  assert.deepEqual(rematchResult(game, 70), { best: 70, message: 'Your best is still 70.' })
+  assert.equal(JSON.stringify(game), before)
+  const loss = { ...game, status: 'lost' }
+  assert.equal(rematchResult(loss), null)
+  assert.equal(rematchResult(loss, 60).best, 60)
+  assert.equal(rematchResult({ ...game, isPeaceful: true }), null)
+  assert.equal(rematchResult(fresh()), null)
+})
 
 test('famous things score low and obscure ones score high', () => {
   assert.equal(pointsFor(50000), 10)

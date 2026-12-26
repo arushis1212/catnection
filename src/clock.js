@@ -1,6 +1,13 @@
 const TICK_MS = 100
 const CLARIFY_MS = 5000
 
+// A network failure or unresolved meaning leaves the player with work
+// to do. Share the same grace period as a clarification, once per turn.
+export function needsRetryTime(call) {
+  return !call || call.kind === 'choose' || call.kind === 'unsure' ||
+    (call.kind === 'refused' && ['ambiguous', 'uncertain'].includes(call.reason))
+}
+
 /**
  * A countdown that can be paused. It measures real time instead of counting
  * ticks, so a slow or hidden tab cannot stretch it.

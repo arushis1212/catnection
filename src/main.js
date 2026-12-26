@@ -160,17 +160,27 @@ function openGame(from, to, { kind, tab, sprint }) {
   showDealing(from, to, label)
   return start(wiki, () => resolvePair(wiki, from, to), (game) => {
     const pair = [game.from.title, game.to.title]
-    view = playGame(wiki, sprint ? { ...game, sprint: true } : game, {
-      label,
-      welcome: sprint ? 'Five-photo sprint' : 'Ready?',
-      url: addressFor(...pair, 'play'),
-      onStep: (step) => count(`/${kind}/${step}`),
-      onChange: () => true,
-      onPeace: (line) => playInPeace(line, tab),
-      endNote: () => 'Share it to challenge someone with the same pair.',
-      onAnswer: played => go(addressFor(...pair), { played }),
-      onNext: () => openRandom(),
-    })
+    // A rematch reuses the two starting cards, never another Random draw.
+    const play = (isSprint, target = 0) => {
+      view?.stop()
+      view = playGame(wiki, isSprint ? { ...game, sprint: true } : game, {
+        label, target,
+        welcome: target ? `Can you beat ${target}?` : isSprint ? 'Five-photo sprint' : 'Ready?',
+        url: addressFor(...pair, 'play'),
+        onStep: (step) => count(`/${kind}/${step}`),
+        onChange: () => true,
+        onPeace: (line) => playInPeace(line, tab),
+        endNote: () => 'Share it to challenge someone with the same pair.',
+        onAnswer: played => go(addressFor(...pair), { played }),
+        onRematch: play,
+        onNext: () => openRandom(),
+      })
+      if (target) {
+        scrollTo({ top: 0 })
+        ui.start.focus()
+      }
+    }
+    play(sprint)
   }, (error) => offerRetry(error, () => openGame(from, to, { kind, tab, sprint })))
 }
 

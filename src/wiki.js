@@ -53,6 +53,24 @@ const linksTo = (title) => `linksto:"${title.replace(/["\\]/g, '')}"`
 
 const isAmbiguous = (page) => page.pageprops?.disambiguation !== undefined
 const isRealPage = (page) => !page.missing && !page.invalid && !isAmbiguous(page)
+
+// A search for a work also turns up sequels, lists and namesakes. Require
+// the same name and a matching Wikipedia qualifier or short description.
+function matchesWork(page, { name, year, kind }) {
+  const [, base, detail] = /^(.+?)(?: \(([^()]+)\))?$/.exec(page.title)
+  const key = text => text.toLowerCase().replace(/^the /, '')
+  if (key(base) !== key(name)) return false
+  const description = (page.description ?? '').toLowerCase()
+  const edition = detail?.match(/\b\d{4}\b/) ?? description.match(/^\d{4}\b/)
+  if (year && edition?.[0] !== year) return false
+  const label = (detail?.toLowerCase() ?? description).replace(/ (directed|written) by /, ' by ')
+  const kinds = [kind]
+  if (kind === 'book') kinds.push('novel')
+  if (kind === 'tv series') kinds.push('television series')
+  return kinds.some(type => label === type || label.endsWith(' ' + type) ||
+    (!detail && (' ' + label).includes(' ' + type + ' by ')))
+}
+
 const contentOf = (page) => page?.revisions?.[0]?.slots?.main?.content ?? ''
 function requiredContent(page) {
   const text = contentOf(page)
@@ -118,8 +136,9 @@ export function createWiki({ fetchFn = (...args) => fetch(...args), signal, wait
   /**
    * Finds the article someone meant. `isExact` is false when it is only the best guess,
    * and `meanings` lists what an ambiguous word such as "toast" can stand for.
+   * A qualified guess can return `works` for the player to confirm first.
    */
-  async function lookup(text) {
+  async function lookup(text, { work } = {}) {
     const title = normalizeTitle(text.replace(/[|#<>[\]{}]/g, ' '))
     // Wikipedia normalizes only the first letter. Try title case in the same
     // request, giving the typed spelling priority even when it redirects.
@@ -129,7 +148,28 @@ export function createWiki({ fetchFn = (...args) => fetch(...args), signal, wait
     const matches = (direct.pages ?? []).filter((page) => !page.invalid && !page.missing)
     const primary = direct.redirects?.find((redirect) => redirect.from === title)?.to ?? title
     const match = matches.find((page) => page.title === primary) ?? matches[0]
-    if (match && isRealPage(match)) return { title: match.title, isExact: true }
+    if (match && isRealPage(match)) {
+      // A redirect may simply translate "action movie" to "action film".
+      // Preserve literal phrases before looking for a work called "Action".
+      if (!work || match.title.toLowerCase() === title.toLowerCase() ||
+          (!work.year && match.title.toLowerCase() === work.name.toLowerCase() + ' ' + work.kind)) {
+        return { title: match.title, isExact: true }
+      }
+      if (matchesWork(match, work)) return { works: [match] }
+    }
+    if (work) {
+      // Some "name movie" redirects point to a franchise or list. Search
+      // once for actual titles and let the player confirm before judging.
+      const name = work.name.replace(/["\\]/g, '')
+      const search = [`intitle:"${name}"`, `"${work.kind}"`, work.year].filter(Boolean).join(' ')
+      const result = await query({
+        generator: 'search', gsrsearch: search, gsrlimit: 10, gsrnamespace: 0,
+        prop: 'pageprops|description', ppprop: 'disambiguation',
+      })
+      const works = (result.pages ?? []).filter(page => isRealPage(page) && matchesWork(page, work))
+        .sort((a, b) => a.index - b.index)
+      return { works }
+    }
     const meanings = match ? await meaningsOf(match.title) : []
     if (meanings.length) return { title: meanings[0], isExact: false, meanings }
     const found = await query({
