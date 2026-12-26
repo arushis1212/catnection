@@ -57,6 +57,14 @@ export function uncertainSense(source, other, proof) {
   const key = proof.label.toLowerCase()
   const name = base(other.title)
   const plain = key === name || key === name + 's' || key === name + 'es'
+  // An unlinked word naming a subtype of the current topic ("... ice")
+  // or used as part of a hyphenated technical noun isn't proof that it
+  // refers to the standalone object. Explicit links already took priority.
+  if (plain && !proof.descriptive && !proof.relation && !proof.before.endsWith(': ') &&
+      (/^-(?:group|type|class|family|order|genus)\b/.test(proof.after) ||
+       /\b(?:form|type|variety|kind) of [^.;]{1,60} (?:is|called) $/i.test(proof.before) &&
+       proof.after.toLowerCase().startsWith(' ' + base(source.title) + ',')) &&
+      topicOverlap(source, other).fraction < 0.02) return true
   // The head of a compound may stand for a different concept throughout
   // an entire article. Repeating it doesn't show the two share a subject.
   if (plain && base(source.title).endsWith(' ' + name) && source.description && other.description) {
@@ -144,6 +152,31 @@ function categoryInLead(source, other, proof) {
   return { ...proof, ...quote(lead, { 0: match[0], index: start[0].length + match.index }) }
 }
 
+// A real connection can have a misleading first quotation. For example,
+// a page about weather can mention power plants before it discusses crops.
+// Keep the original proof's strength and require independent wording.
+function independentExample(source, other, proof) {
+  const name = base(other.title)
+  if (other.title.endsWith(')') || !/^[a-z]{3,}(?: [a-z]+)?$/.test(name)) return null
+  const incidental = /\b(?:index of|who (?:likes?|enjoys?)) [^.;]{0,45}$/i.test(proof.before)
+  const compound = !proof.cost && source.links.some(l => l.target !== other.title &&
+    l.label.endsWith(' ' + proof.label) && (proof.before + proof.label).endsWith(l.label))
+  if (!incidental && !compound && !/^-free\b/.test(proof.after)) return null
+  const term = new RegExp('(?<![\\p{L}-])' + name + 's?(?![\\p{L}-])', 'u')
+  for (const line of source.sentences) {
+    const match = term.exec(line)
+    if (!match || line.length > 250 || line.includes(passage(proof)) ||
+        /\b(?:not|never|without|index of|who likes?)\b/i.test(line)) continue
+    const describes = wordInDescription(base(source.title), line)
+    const material = /^-free\b/.test(proof.after) && /\b(?:made|make) [\w -]{1,35} from $/i.test(line.slice(0, match.index))
+    if (!describes && !material) continue
+    if (source.links.some(l => l.target !== other.title && l.label.includes(match[0]) && line.includes(l.label))) continue
+    const excerpt = quote(line, match)
+    if (!backgroundReference(excerpt)) return { ...proof, ...excerpt }
+  }
+  return null
+}
+
 /** Rerank only passages about an already verified subject. Never promote
  * the strength of a link or change what it points at to improve the quote. */
 export function clearerProof(a, b, proof) {
@@ -189,6 +222,8 @@ export function clearerProof(a, b, proof) {
   }
   const opening = categoryInLead(source, other, proof) || openingProof(source, other, proof) || openingProof(other, source, proof)
   if (opening) return opening
+  const example = independentExample(source, other, proof)
+  if (example) return example
   if (!proof.cost && label.toLowerCase() === main && !other.title.endsWith(')')) {
     const term = new RegExp('\\b' + escapePattern(main) + 's?\\b')
     const subject = new RegExp('^(?:The )?' + escapePattern(base(source.title)) + ' (?:is|was|has been|can be) (?:studied|measured|used|examined|defined|classified) ', 'i')
@@ -198,7 +233,7 @@ export function clearerProof(a, b, proof) {
   // When a common word is only part of a longer linked name, prefer
   // an independent explanation of what the subject does with it.
   if (!proof.cost && label === main && source.links.some(link => link.label.startsWith(main + ' '))) {
-    const term = new RegExp('\\b' + escapePattern(main) + '\\b')
+    const term = new RegExp('\\b' + escapePattern(main) + '\\b(?!-free\\b)')
     for (const line of source.sentences) {
       const match = term.exec(line)
       if (match && wordInDescription(base(source.title), line) &&
@@ -258,7 +293,7 @@ export function clearerProof(a, b, proof) {
   for (const [i, line] of source.sentences.entries()) {
     if (!line.includes(label) || line === original || line.length > 310) continue
     const match = pattern.exec(line)
-    if (!match || backgroundReference(quote(line, match))) continue
+    if (!match || /^-free\b/.test(line.slice(match.index + match[0].length)) || backgroundReference(quote(line, match))) continue
     const purpose = /\b(?:(?:capital|home|member|part|material) (?:of|for)|discoveries in)\b/i.test(line)
     if (background && !ROLE.test(line) && !purpose) continue
     if (sales.test(line) || /\b(?:award|medal|honou?r|prize)\b/i.test(line)) continue

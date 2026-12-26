@@ -20,6 +20,20 @@ function play(start, guess, meanings, { primary, goal = destination } = {}) {
   return judge(createGame(start, goal), guess)
 }
 
+test('an explicitly linked subject may offer its short name from the definition', async () => {
+  const start = page('Panel', 'It is made from [[Petroleum]] and crude oil.')
+  const options = { primary: page('Oil', 'A liquid.') }
+  const result = await play(start, 'Oil', [
+    page('Petroleum', 'Petroleum, also known as crude oil or simply oil, is a natural resource.'),
+  ], options)
+  assert.equal(result.kind, 'unsure')
+  assert.equal(result.title, 'Petroleum')
+  const unrelated = await play(start, 'Oil', [
+    page('Petroleum', 'It can be processed as fuel or simply oil.'),
+  ], options)
+  assert.notEqual(unrelated.title, 'Petroleum')
+})
+
 test('a repeated bare name cannot silently become a different article on the disambiguation page', async () => {
   for (const [word, current, distractor] of [
     ['Rock', 'Rock (geology)', 'Diamond'],

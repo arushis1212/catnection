@@ -1,26 +1,35 @@
-import { examples } from './examples.js'
 import { practice } from './practice.js'
 
 const FIRST_DAY = Date.UTC(2026, 11, 24)
 const DAY_MS = 86_400_000
 
+// Keep dates independent of the order of post-game examples. The first four
+// dates are unchanged. Space repeat subjects and alternate longer routes
+// with quicker rounds. See the calendar checks in practice.test.js.
 export const PAIRS = [
-  ['John F. Kennedy', 'Matcha'], ['Shrek', 'Roman Empire'], ['Taylor Swift', 'Black hole'], ['Crocs', 'Napoleon'],
-  ['Pad thai', 'Tetris'], ['IKEA', 'Wolfgang Amadeus Mozart'], ['Capybara', 'NASA'], ['Garfield', 'Penicillin'],
-  ['Dolly Parton', 'Sourdough'], ['Hot dog', 'Leonardo da Vinci'], ['Roomba', 'William Shakespeare'], ['Pickleball', 'Cleopatra'],
-  ['Flamingo', 'Wi-Fi'], ['Beyoncé', 'Moon'], ['Axolotl', 'Costco'], ['Bubble wrap', 'Genghis Khan'],
-  ['Karaoke', 'Titanic'], ['Marie Curie', 'Pizza'], ['Godzilla', 'Avocado'], ['Barbie', 'Mount Everest'],
-  ['SpongeBob SquarePants', 'Isaac Newton'], ['Bubble tea', 'Vikings'], ['Dinosaur', 'Lipstick'], ['Frida Kahlo', 'Nintendo'],
-  ['Skateboarding', 'Vincent van Gogh'], ['Octopus', 'Hip-hop'], ['Lego', 'Joan of Arc'], ['Croissant', 'Bruce Lee'],
-  ['Stonehenge', 'Nachos'], ['Rihanna', 'Penguin'],
+  ['John F. Kennedy', 'Matcha'], ['Shrek', 'Roman Empire'], ['Taylor Swift', 'Black hole'],
+  ['Crocs', 'Napoleon'], ['Rihanna', 'Penguin'], ['Pad thai', 'Tetris'],
+  ['Violin', 'Hip-hop'], ['Lego', 'Titanic'], ['IKEA', 'Vikings'],
+  ['Octopus', 'Leonardo da Vinci'], ['Roomba', 'William Shakespeare'], ['Croissant', 'Nachos'],
+  ['Flamingo', 'Wi-Fi'], ['Barbie', 'Crocs'], ['Rihanna', 'Black hole'],
+  ['Capybara', 'Garfield'], ['Karaoke', 'Titanic'], ['Marie Curie', 'Pizza'],
+  ['Beyoncé', 'Moon'], ['Banana', 'Isaac Newton'], ['Roomba', 'Shrek'],
+  ['Dinosaur', 'Lipstick'], ['Bubble wrap', 'Genghis Khan'], ['Frida Kahlo', 'Nintendo'],
+  ['Crocs', 'Pickleball'], ['Barbie', 'Mount Everest'], ['Capybara', 'Titanic'],
+  ['Croissant', 'Bruce Lee'], ['Stonehenge', 'Nachos'], ['SpongeBob SquarePants', 'Isaac Newton'],
+  ['Skateboarding', 'Vincent van Gogh'], ['Marie Curie', 'Moon'], ['Garfield', 'NASA'],
+  ['Doughnut', 'Hot dog'], ['Godzilla', 'Avocado'], ['Karaoke', 'Wolfgang Amadeus Mozart'],
+  ['Tea', 'Titanic'], ['Cactus', 'Frida Kahlo'], ['Octopus', 'Penguin'],
+  ['Electricity', 'Taylor Swift'], ['Pad thai', 'Pizza'], ['Piano', 'Wi-Fi'],
+  ['Pickleball', 'Cleopatra'], ['Flamingo', 'NASA'], ['Garfield', 'Penicillin'],
+  ['Snowflake', 'Electrolysis'], ['Rihanna', 'Titanic'], ['Rain', 'Avocado'],
+  ['Dolly Parton', 'Sourdough'], ['Nintendo', 'Vincent van Gogh'], ['Coffee', 'Matcha'],
+  ['Bubble tea', 'Vikings'], ['Hot dog', 'Leonardo da Vinci'], ['Lego', 'Joan of Arc'],
+  ['Shrek', 'SpongeBob SquarePants'], ['Taylor Swift', 'Titanic'], ['Octopus', 'Hip-hop'],
+  ['IKEA', 'Wolfgang Amadeus Mozart'], ['Guitar', 'Ballet'], ['Capybara', 'NASA'],
+  ['Flamingo', 'Vincent van Gogh'], ['Mushroom', 'Penicillin'], ['Stonehenge', 'Frida Kahlo'],
+  ['Axolotl', 'Costco'], ['Garfield', 'Barbie'], ['Titanic', 'Mount Everest'],
 ]
-
-// Preserve the original dates. A second solution for a pair is a reveal,
-// not a second day on the calendar.
-for (const route of examples) {
-  const from = route[0], to = route.at(-1)
-  if (!PAIRS.some(([a, b]) => a === from && b === to)) PAIRS.push([from, to])
-}
 
 /** Day 1 is launch day. Uses the player's own calendar date, like other daily games. */
 export const dayNumber = (now = new Date()) =>

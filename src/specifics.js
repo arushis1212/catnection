@@ -9,6 +9,8 @@ const sentence = (article, text, match, relation) =>
 const negative = /\b(?:not|never|unlike|instead of|without|rather than|failed to)\b/i
 const word = title => new RegExp('\\b' + escapePattern(title) + 's?\\b', 'i')
 const ownTitle = page => page.title.replace(/ \([^()]+\)$/, '')
+const pluralOf = noun => /fe?$/.test(noun) ? noun.replace(/fe?$/, 'ves') :
+  /[^aeiou]y$/.test(noun) ? noun.slice(0, -1) + 'ies' : noun + (/(?:s|x|z|ch|sh)$/.test(noun) ? 'es' : 's')
 
 // A size alone might refer to a workplace, a league, or support staff.
 // Require the sport classification and a matching number of participants.
@@ -56,6 +58,46 @@ export function definingUse(subject, other) {
 const media = {
   painting: ['painter', 'painted'], photography: ['photographer', 'photographed'],
   sculpture: ['sculptor', 'sculpted'], drawing: ['artist', 'drew'],
+}
+
+// An artist can paint a wall or draw a crowd. Look for an explicit
+// depiction in prose, never a verb alone or an illustration caption.
+export function depictionProof(subject, medium) {
+  if (!/^(?:Painting|Drawing|Photography|Sculpture)$/.test(medium.title) ||
+      !/^[A-Z][a-z]{2,}(?: [a-z]+)?$/.test(subject.title)) return null
+  const work = medium.title === 'Photography' ? 'photograph' : medium.title.toLowerCase()
+  const noun = subject.title.toLowerCase()
+  const names = '(?:' + noun + '|' + pluralOf(noun) + ')'
+  const portrayed = new RegExp('^(?:The )?' + names + ' (?:are|is|were|was|have been|has been) ' +
+    '(?:often |frequently |commonly )?(?:depicted in|portrayed in|the subject of|a common subject of) ' +
+    '(?:many |several |a series of )?(' + work + 's?)(?=[,.;]| by | from |$)', 'i')
+  const appears = new RegExp('^(?:The )?' + names + ' (?:feature|appear)s? (?:[a-z]+ )?in (?:visual )?art\\b', 'i')
+  let art
+  for (const line of subject.sentences) {
+    if (negative.test(line)) continue
+    const match = portrayed.exec(line)
+    if (match) return sentence(subject, line, { 0: match[1], index: match[0].length - match[1].length }, 'Depiction')
+    if (!art && appears.test(line)) art = { article: subject.title, ...quote(line, /\bart\b/i.exec(line)) }
+  }
+
+  const depicts = new RegExp('\\b' + work + 's? (?:depict|portray)s? (?:an? |the )?(' + names + ')(?=[,.;]| and |$)', 'i')
+  const example = new RegExp('(?:\\(|, )(?:or |and )?(' + names + ')(?=[,)])')
+  for (const line of medium.sentences) {
+    if (negative.test(line)) continue
+    const direct = depicts.exec(line)
+    const match = direct || (art && example.exec(line))
+    if (!match || match[1] !== match[1].toLowerCase() ||
+        medium.links.some(l => l.label === match[1] && l.target !== subject.title)) continue
+    const index = match.index + match[0].length - match[1].length
+    const proof = sentence(medium, line, { 0: match[1], index }, 'Depiction')
+    if (direct) return proof
+    // A list of objects in the definition of a genre needs independent
+    // evidence that the subject appears in art. Keep both sources visible.
+    if (/\bis a work of art depicting [^();]{1,100}\([^()]{0,65}$/.test(line.slice(0, index))) {
+      return { ...proof, related: art }
+    }
+  }
+  return null
 }
 
 // The artist's medium and the object they depicted are often separated
@@ -139,8 +181,7 @@ export function habitatProof(animal, habitat) {
   if (!/\b(?:species|genus|mammal|animal|bird|reptile|fish|insect|amphibian)\b/i.test(animal.description) ||
       !/^[A-Z][a-z]+$/.test(animal.title) || !/^[A-Z][a-z]+(?: [a-z]+)?$/.test(habitat.title)) return null
   const noun = animal.title
-  const plural = /fe?$/.test(noun) ? noun.replace(/fe?$/, 'ves') :
-    /[^aeiou]y$/.test(noun) ? noun.slice(0, -1) + 'ies' : noun + (/(?:s|x|z|ch|sh)$/.test(noun) ? 'es' : 's')
+  const plural = pluralOf(noun)
   const where = new RegExp('^(?:' + plural + ' (?:live in|inhabit)|(?:The )?' + noun +
     ' (?:lives in|inhabits)) (?:the |a |an )?(' + habitat.title + 's?)(?=[,.]| or | and |$)', 'i')
   for (const line of animal.sentences) {

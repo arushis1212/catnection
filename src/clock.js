@@ -1,4 +1,5 @@
 const TICK_MS = 100
+const CLARIFY_MS = 5000
 
 /**
  * A countdown that can be paused. It measures real time instead of counting
@@ -9,6 +10,7 @@ export function createClock({ seconds, onTick, onEnd, now = () => performance.no
   let left = full
   let startedAt = null
   let timer = null
+  let grantedTime = false
 
   const remaining = () => Math.max(0, startedAt === null ? left : left - (now() - startedAt))
   function pause() {
@@ -25,14 +27,21 @@ export function createClock({ seconds, onTick, onEnd, now = () => performance.no
     pause()
     onEnd()
   }
-  function resume() {
-    if (startedAt !== null) return
+  function resume({ clarifying = false } = {}) {
+    if (startedAt !== null || left <= 0) return
+    // A late answer can need a second tap to identify the article. Give
+    // enough time to read the choices, without allowing repeated refills.
+    if (clarifying && !grantedTime && left < CLARIFY_MS) {
+      left = Math.min(full, CLARIFY_MS)
+      grantedTime = true
+    }
     startedAt = now()
     timer = every(tick, TICK_MS)
     tick()
   }
   function restart(readingMs = 0) {
     pause()
+    grantedTime = false
     // Include the grace period in elapsed time. A throttled browser must
     // not start a new 45-second countdown when a hidden tab wakes up.
     left = full + readingMs

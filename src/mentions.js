@@ -110,6 +110,7 @@ function independentText(article, other, finishing = false) {
   const names = new Set([...other.names, ...other.everydayNames].map(n => n.toLowerCase()))
   const compounds = [...names].filter(name => name.includes(' '))
   const phrases = new Set()
+  const modifiers = new Set()
   const subject = article.title.replace(/\s*\([^()]*\)$/, '')
   if (subject.includes(' ') && subject.split(' ').some(w => names.has(w.toLowerCase()))) {
     phrases.add(subject)
@@ -127,7 +128,12 @@ function independentText(article, other, finishing = false) {
     if (!/\p{Lu}/u.test(label) && label.includes(' ')) {
       // An ingredient linked under a longer name may only share a word
       // with the goal. "Coffee beans" points to a different article.
-      const last = label.split(' ').at(-1)
+      const parts = label.split(' ')
+      const last = parts.at(-1)
+      // "Water buffalo" names an animal. The first word alone isn't a
+      // claim about water. Keep head nouns such as "racket sport", and
+      // leave separate uses of the modifier available to the referee.
+      if (isIn(names, parts[0]) && !names.has(last)) modifiers.add(label)
       const ingredient = inInfobox && /^(?:Materials?|Ingredients?): /i.test(before)
       const namedAfterSubject = label.startsWith(subject.toLowerCase() + ' ')
       if (finishing && (ingredient || namedAfterSubject) && target.includes(' ') &&
@@ -138,9 +144,27 @@ function independentText(article, other, finishing = false) {
     }
     // Embedded names aren't evidence for a different article. An ordinary
     // head noun at the end ("Tsukiji fish market") still denotes its type.
-    if (names.has(label.toLowerCase()) || label.split(/[^\p{L}\p{N}]+/u).some(w => names.has(w.toLowerCase())) ||
+    if (isIn(names, label) || label.split(/[^\p{L}\p{N}]+/u).some(w => names.has(w.toLowerCase())) ||
         (label.includes(' ') && compounds.some(name => label.toLowerCase().includes(name) &&
           !label.endsWith(' ' + name)))) phrases.add(label)
+  }
+  // Repeated compounds can help explain a real connection (an ocean
+  // liner, wood pulp). Require independent mentions in different sentences
+  // before letting the compound contribute, and don't let an incidental
+  // example in the introduction supply the first mention for a finish.
+  const linked = [...phrases, ...modifiers]
+  for (const label of modifiers) {
+    const word = new RegExp(patternFor([label.split(' ')[0]]), 'u')
+    let separate = 0
+    for (const line of article.sentences) {
+      if (!word.test(line) || linked.some(phrase => line.includes(phrase))) continue
+      if (++separate >= 2) break
+    }
+    const lead = article.sentences.slice(0, 3).find(line => line.includes(label))
+    const defines = lead && /\b(?:is|are|was|were) (?:an? )?(?:[\p{L}-]+ ){0,4}$/u.test(lead.slice(0, lead.indexOf(label)))
+    if (separate >= 2 && (!lead || defines)) continue
+    phrases.add(label)
+    phrases.add(label[0].toUpperCase() + label.slice(1))
   }
   if (!phrases.size) return article
   const original = new Map()
@@ -180,7 +204,7 @@ function repeatedMention(article, names, finishing, related = false) {
       // relationship with the catch-all noun. Repetition can't upgrade it.
       if (finishing && !first && catchAll(before)) return null
       if (/[-“"°]$/.test(before) || /^[”"]/.test(after) || (finishing && after.startsWith('-'))) continue
-      if (before && /^\p{Lu}/u.test(match[0]) && present.includes(lowerFirst(match[0]))) continue
+      if (before && /^\p{Lu}/u.test(match[0]) && names.includes(lowerFirst(match[0]))) continue
       if (!first && finishing && index >= 3) {
         if (!related) return null
         required = 5

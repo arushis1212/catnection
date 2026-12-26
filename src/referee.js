@@ -1,6 +1,6 @@
 import { checkSense } from './facts.js'
-import { activityProof, classRule, definingUse, equipmentProof, eventProof, habitatProof, productProof, teamSize } from './specifics.js'
-import { backgroundReference, catchAll } from './closeness.js'
+import { activityProof, classRule, definingUse, depictionProof, equipmentProof, eventProof, habitatProof, productProof, teamSize } from './specifics.js'
+import { backgroundReference, catchAll, incidentalComparison } from './closeness.js'
 import { fieldDefinition, topicalProof, clearerProof, fractionOf, incidentalTrade, roleProof, uncertainSense } from './relationships.js'
 import { whyTooBroad } from './broad.js'
 import { contextualTarget, contextScore, dialogue, quantity, sharedExplanation, topicOverlap } from './evidence.js'
@@ -171,6 +171,7 @@ export function createReferee(wiki) {
     }
     if (!proof && !finishing) proof = supportedAction(a, b) || roleTie(a, b) ||
       teamSize(a, b) || teamSize(b, a) ||
+      depictionProof(a, b) || depictionProof(b, a) ||
       productProof(a, b) || productProof(b, a) || classRule(a, b) || classRule(b, a) ||
       await subtypeTie(a, b) || await subtypeTie(b, a) || await sharedTie(a, b)
     if (!proof && !finishing && wiki.dialogueFor) {
@@ -189,6 +190,10 @@ export function createReferee(wiki) {
       }
     }
     proof = topicalProof(a, b, clearerProof(a, b, proof))
+    if (proof && incidentalComparison(proof)) {
+      doubtful.add(pairKey(a, b))
+      proof = null
+    }
     if (finishing && proof && (backgroundReference(proof) || proof.relation === 'Namesake')) proof = null
     checked.set(key, proof)
     return proof
@@ -234,6 +239,10 @@ export function createReferee(wiki) {
     if (!word.test(current.fullText)) return false
     const aka = new RegExp('\\b(?:called|known as|referred to as) (?:an? )?(?:[a-z-]+ or )?["“]?' + key + 's?\\b', 'i')
     if (page.sentences.slice(0, 8).some(line => aka.test(line))) return true
+    // Some definitions introduce the full name first, then a short form.
+    // Only offer that reading if the source also links to the subject.
+    const short = new RegExp('\\b(?:called|known as|referred to as) [^.;]{1,60} or simply ' + key + '(?=[,.;)])', 'i')
+    if (short.test(page.sentences[0] ?? '') && current.links.some(l => l.target === page.title)) return true
     // A compound phrase already checked as a synonym by the referee
     // can be the one that sent the player to this disambiguation page.
     if (page.aliases.some(alias => base(alias).endsWith(' ' + key))) {

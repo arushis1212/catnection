@@ -503,3 +503,44 @@ test('a trait category needs matching prose and never wins by itself', async () 
   assert.equal((await judge(mage, [ice], 'Ice')).stop.leg.label, 'ice')
   assert.equal((await judge(mage, [], 'Ice', {}, { end: ice })).reason, 'weak')
 })
+
+test('a longer linked name cannot smuggle its modifier into either end of a shortcut', async () => {
+  const mineral = article('Salt', 'Salt is a mineral. Cooks use salt. Salt is crystalline. Some salt dissolves.')
+  const lake = article('Marsh', 'Marsh is made of [[Salt cedar|salt cedar]]. The salt cedar is common here.')
+  const seed = article('Seed', 'A seed travels through the air. We grow [[Marsh]] by the house.')
+  const wouldWin = article('Seasoning', 'A seasoning often contains [[Salt]].')
+  assert.equal((await judge(seed, [lake], 'Marsh', {}, { end: mineral })).arrival, null)
+  assert.notEqual((await judge(lake, [], 'Salt', {}, { end: mineral })).kind, 'arrival')
+  assert.notEqual((await judge(lake, [mineral], 'Salt', {}, { end: wouldWin })).kind, 'stop')
+  const real = article('Marsh', lake.text + ' Marsh is made of salt and soil.')
+  const result = await judge(real, [], 'Salt', {}, { end: mineral })
+  assert.equal(result.kind, 'arrival')
+  assert.match(result.arrival.after, /and soil/)
+})
+
+test('a surname, an analogy, a record holder and a different linked plural cannot win a shortcut', async () => {
+  const end = article('Exhibit', 'An exhibit features [[Rock (geology)]], [[Parrot]], [[Blue]] and [[Wind]].')
+  const rock = article('Rock (geology)', 'A rock is stone. There are rock houses and stone tools.', ['Stone'])
+  const blue = article('Blue', 'Blue is a color. The sky is blue. Many blue things reflect blue light.')
+  const wind = article('Wind', 'Wind moves air. It was the wind. We heard wind.')
+  for (const [line, subject] of [
+    ['Officer Ada Stone sent a message. Ada Stone returned. Officer Stone left.', rock],
+    ['The new record was previously held by [[Parrot]].', PARROT],
+    ['Like a parrot, the critics repeated the same phrase.', PARROT],
+    ['The group plays [[blues]]. They play blues and still study the blues.', blue],
+    ['Its signature dessert is the [[Wind cake|wind cake]].', wind],
+  ]) {
+    const start = article('Festival', line)
+    const attempt = await judge(start, [subject], subject.title, {}, { end })
+    assert.notEqual(attempt.kind, 'stop', line)
+    assert.notEqual((await judge(start, [], subject.title, {}, { end: subject })).kind, 'arrival', line)
+  }
+})
+
+test('a real use after a personal name and an explicit link in a compound remain playable', async () => {
+  const rock = article('Rock (geology)', 'A rock is stone. There are rock houses and stone tools.', ['Stone'])
+  const here = article('Dock', 'Officer Ada Stone saw a stone near the boat. A stone fell. There was another stone.')
+  assert.match(proofOf(await judge(here, [rock], rock.title)), /\[stone\]/)
+  const boat = article('Boat', 'They built a [[Rock (geology)|stone]] pier.')
+  assert.equal((await judge(boat, [rock], rock.title)).kind, 'stop')
+})

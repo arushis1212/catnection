@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PAIRS, PRACTICE_PAIRS, pairForDay } from '../src/daily.js'
 import { practice } from '../src/practice.js'
+import { examples } from '../src/examples.js'
 import { randomPair } from '../src/store.js'
 import { MAX_STOPS } from '../src/game.js'
 import { isTooBroad } from '../src/broad.js'
@@ -12,6 +13,27 @@ const first = () => 0
 const last = () => 1 - Number.EPSILON
 const size = PRACTICE_PAIRS.length
 const pairKey = pair => [...pair].sort().join('|')
+
+test('each daily week mixes shorter and longer playable routes without repeating a subject', () => {
+  assert.deepEqual(PAIRS.slice(0, 4), [
+    ['John F. Kennedy', 'Matcha'], ['Shrek', 'Roman Empire'],
+    ['Taylor Swift', 'Black hole'], ['Crocs', 'Napoleon'],
+  ])
+  const lengths = PAIRS.map(([from, to]) => {
+    const valid = examples.filter(r => r[0] === from && r.at(-1) === to &&
+      new Set(r).size === r.length && !r.slice(1, -1).some(isTooBroad))
+    const shortest = Math.min(...valid.map(r => r.length - 2))
+    assert.ok(shortest >= 1 && shortest <= MAX_STOPS, from + ' to ' + to)
+    return shortest
+  })
+  for (const [i, length] of lengths.entries()) {
+    const week = Array.from({ length: 7 }, (_, offset) => pairForDay(i + offset + 1))
+    assert.equal(new Set(week.flat()).size, 14, 'repeat in week starting ' + (i + 1))
+    const next = lengths[(i + 1) % lengths.length]
+    assert.ok(length > 2 || next > 2, 'two short rounds at ' + (i + 1))
+    assert.ok(length < 4 || next < 4, 'two long rounds at ' + (i + 1))
+  }
+})
 
 function storage(t, seed) {
   const data = new Map(seed ? [[key, seed]] : [])

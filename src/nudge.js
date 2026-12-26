@@ -1,8 +1,18 @@
 import { isTooBroad } from './broad.js'
 import { EVERYDAY_WORDS } from './everyday-words.js'
+import { MAX_STOPS } from './game.js'
+import { prompts } from './goal-prompts.js'
 
-export const canNudge = (game, missed) => game.status === 'playing' &&
-  (!game.sprint || !!game.isPeaceful) && (missed || game.stops.length >= 3)
+export const canNudge = game => game.status === 'playing' &&
+  (!game.sprint || !!game.isPeaceful) &&
+  (!!game.missedHere || !!game.missedTitles?.length || game.lives === 1 || game.stops.length >= 3)
+
+// Only after a real struggle, offer a direction to aim for. Never suggest
+// that this is a valid next move from the current photo.
+export function goalPrompt(game) {
+  if (!canNudge(game) || (game.lives !== 1 && game.stops.length < MAX_STOPS)) return null
+  return prompts.get(game.to.title) ?? null
+}
 
 const key = title => title.replace(/ \([^()]+\)$/, '').toLowerCase()
 const heavy = /\b(?:war|wars|assassinat\w*|terroris\w*|died|death|murder\w*|guns?|bullets?|bombs?|weapons?|rape|sexual|suicid\w*|kill\w*|violence)\b/i

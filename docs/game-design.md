@@ -43,6 +43,12 @@ A page with few readers can describe a very ordinary thing. A reverse definition
 
 Someone who knows the name of the violinist aboard Titanic has found a real connection. A mention of the instrument is corroborated by the occupation given in both the article description and opening sentence. A reference to a prop during an accident on a film set offers much weaker evidence. The names of the articles in these examples do not appear in the scoring rules.
 
+## Balancing a week of play
+
+Use the shortest tested example for each Daily pair as a rough guide to difficulty. Count only the photos a player has to add. Keep one or two photo puzzles apart and leave a gap between puzzles with four or five photos. Check every seven-day stretch, including the end of the calendar, for repeated subjects. Keep published dates stable when editing examples. A strong shortcut still counts even when it beats every example.
+
+Players get the first chance to find their own direction. After a miss, a timeout or three photos, they can ask for a clue from their current article. On the last kitten or after five photos, a second question suggests a way to think backwards from the destination. Write each question with a tested final connection in mind. It should leave the player to figure out how to get there. Neither clue changes the score, the evidence rules or the clock. Timed sprints skip both.
+
 ## How to test a change
 
 Run `npm test` for offline checks. Run `node scripts/replay.mjs` for a slower review of the 109 intended transitions. Compare the proof, the selected meaning and the final decision separately. An earlier rejection should not hide a later regression. Also play whole routes in order, including auto-finishes, misfires, retries and games with no sample solution.

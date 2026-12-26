@@ -20,25 +20,25 @@ export function addStop(game, stop, arrival = null) {
   const stops = [...game.stops, stop]
   const isFull = game.sprint && !game.isPeaceful && stops.length >= MAX_STOPS
   const status = arrival ? 'won' : isFull ? 'lost' : 'playing'
-  return { ...game, stops, arrival, status, missedTitles: [] }
+  return { ...game, stops, arrival, status, missedTitles: [], missedHere: false }
 }
 
 export const arrive = (game, arrival) => ({ ...game, arrival, status: 'won' })
 
 export function addMiss(game, title) {
-  if (game.isPeaceful) return game
+  if (game.isPeaceful) return { ...game, missedHere: true }
   const missed = game.missedTitles ?? []
   if (title && missed.includes(title)) return game
   const lives = game.lives - 1
   const missedTitles = lives && title ? [...missed, title] : lives ? missed : []
-  return { ...game, lives, missedTitles, status: lives > 0 ? 'playing' : 'lost' }
+  return { ...game, lives, missedTitles, missedHere: true, status: lives > 0 ? 'playing' : 'lost' }
 }
 
 export const canTakeBack = (game) => game.status === 'playing' && game.stops.length > 0 && (game.isPeaceful || game.lives > 1)
 
 export function takeBack(game) {
   if (!canTakeBack(game)) return game
-  return { ...game, stops: game.stops.slice(0, -1), missedTitles: [], lives: game.isPeaceful ? game.lives : game.lives - 1 }
+  return { ...game, stops: game.stops.slice(0, -1), missedTitles: [], missedHere: false, lives: game.isPeaceful ? game.lives : game.lives - 1 }
 }
 
 export const bestMove = game => game.stops.reduce((best, s) =>
@@ -75,6 +75,7 @@ export function shareText(game, label, url) {
 export function isGame(value) {
   const isCard = (card) => typeof card?.title === 'string'
   return isCard(value?.from) && isCard(value?.to) && Array.isArray(value.stops)
+    && (value.missedHere === undefined || typeof value.missedHere === 'boolean')
     && (value.missedTitles === undefined || Array.isArray(value.missedTitles) && value.missedTitles.every(t => typeof t === 'string'))
     && value.stops.every((s) => isCard(s) && Number.isFinite(s.points) && typeof s.leg?.label === 'string')
     && Number.isInteger(value.lives) && value.lives >= 0 && value.lives <= MAX_LIVES

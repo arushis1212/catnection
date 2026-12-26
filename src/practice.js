@@ -14,7 +14,7 @@ export const practice = [
   ["Bicycle", "Wheel", "Rotation", "Earth", "Antarctic", "Penguin"],
   ["Cheetah", "Speed", "Sprint (running)", "Olympic Games", "Basketball"],
   ["Chewing gum", "Natural rubber", "Elasticity (physics)", "Linear elasticity", "Seismic wave", "Earthquake"],
-  ["Coconut", "Arecaceae", "Banana", "Donkey Kong", "Nintendo"],
+  ["Coconut", "Fruit", "Banana", "Donkey Kong", "Nintendo"],
   ["Candle", "Fire", "Heat", "Air conditioning"],
   ["Smartphone", "Camera", "Photography", "Food photography", "Food", "Rice"],
   ["Banjo", "Music", "Sound", "Speed of sound", "Airplane"],

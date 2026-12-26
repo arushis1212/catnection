@@ -53,6 +53,42 @@ test('submitting at the buzzer takes just one timestamp', () => {
   assert.equal(ended, 1)
 })
 
+test('a clarification near the buzzer gets five seconds once, never a fresh turn', () => {
+  let time = 0, tick, ended = 0, left
+  const clock = createClock({
+    seconds: 45, now: () => time, every: fn => { tick = fn }, cancel() {},
+    onTick: (_, seconds) => { left = seconds }, onEnd: () => ended++,
+  })
+  clock.restart()
+  time = 44950
+  assert.ok(clock.submit())
+  time += 10000 // looking up meanings
+  clock.resume({ clarifying: true })
+  assert.equal(left, 5)
+  time += 4100
+  assert.ok(clock.submit())
+  clock.resume({ clarifying: true })
+  assert.equal(left, 1)
+  time += 900
+  tick()
+  assert.equal(ended, 1)
+  clock.resume({ clarifying: true })
+  assert.equal(ended, 1)
+
+  clock.restart()
+  time += 30000
+  assert.ok(clock.submit())
+  clock.resume({ clarifying: true })
+  assert.equal(left, 15)
+  time += 14000
+  assert.ok(clock.submit())
+  clock.resume()
+  assert.equal(left, 1)
+  assert.ok(clock.submit())
+  clock.resume({ clarifying: true })
+  assert.equal(left, 5)
+})
+
 test('a late click triggers timeout exactly once even if the browser delayed the tick', () => {
   let now = 0, ended = 0, tick
   const clock = createClock({

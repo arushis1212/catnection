@@ -17,6 +17,35 @@ function page(title, text, description = '', aliases = []) {
     ...namesOf(brief, prose), card: { views: 40 } }
 }
 const goal = page('Destination', 'A faraway place.')
+
+test('cite an independent explanation over a borrowed word or a bystander’s interests', () => {
+  for (const [from, to, text, before, label, after, better] of [
+    ['Rain', 'Plant', 'It powers [[Power station|power plants]].', 'It powers power ', 'plants', '.',
+      'All plants need water from rain to survive.'],
+    ['Berry', 'Plant', 'Listed in an index of local plants.', 'Listed in an index of local ', 'plants', '.',
+      'Berry plants need water to grow.'],
+    ['Fabric', 'Silk', 'Some call it silk-free cloth.', 'Some call it ', 'silk', '-free cloth.',
+      'To make thread from silk, unwind the fibres.'],
+    ['Store', 'Video game', 'A boy who likes computer games.', 'A boy who likes ', 'computer games', '.',
+      'The store produced a video game about shopping.'],
+  ]) {
+    const source = page(from, text + ' ' + better)
+    const proof = { article: from, before, label, after, isPassing: true }
+    if (label === 'computer games') proof.cost = 4
+    const result = clearerProof(source, page(to, 'A subject.'), proof)
+    assert.equal(result.before + result.label + result.after, better)
+    assert.equal(result.cost, proof.cost)
+    assert.equal(result.isPassing, proof.isPassing)
+  }
+})
+
+test('a material-free alternative cannot replace a valid materials quotation', () => {
+  const cloth = page('Cloth', 'Cloth is a textile. It can be woven. Textures vary. ' +
+    'Mills buy [[Cotton fibre|cotton fibre]]. Cloth is also known for cotton-free varieties.')
+  const proof = { article: 'Cloth', before: 'Mills buy ', label: 'cotton', after: ' fibre.' }
+  assert.deepEqual(clearerProof(cloth, page('Cotton', 'A fibre.'), proof), proof)
+})
+
 function judge(...pages) {
   return createReferee({
     fetchPages: async titles => [...pages, goal].filter(p => titles.includes(p.title)),

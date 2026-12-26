@@ -1,5 +1,5 @@
 import { attachSuggestions } from './suggestions.js'
-import { canNudge, nudge } from './nudge.js'
+import { canNudge, goalPrompt, nudge } from './nudge.js'
 import { compareLink, recap } from './recap.js'
 import { NO_CLOCK, createClock } from './clock.js'
 import { el } from './dom.js'
@@ -88,15 +88,19 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
 
   // The clue uses the same page already loaded for spelling and judging.
   // Opening it never edits the guess, resets the clock or changes the score.
-  let missed = false
   const clue = el('div', { id: 'nudge', role: 'status', hidden: true })
   const help = button('Stuck?', () => {
     if (!clue.hidden) return hideClue()
     const hint = nudge(judge.linksFor(here()), titles())
-    if (!hint || isBusy) return
-    const href = 'https://en.wikipedia.org/wiki/' + encodeURIComponent(here().replace(/ /g, '_'))
-    clue.replaceChildren(el('small', {}, 'Fill in the blank from ',
-      el('a', { href, target: '_blank', rel: 'noopener' }, here())), el('p', {}, hint.clue))
+    const question = goalPrompt(game)
+    if (isBusy || (!hint && !question)) return
+    clue.replaceChildren()
+    if (hint) {
+      const href = 'https://en.wikipedia.org/wiki/' + encodeURIComponent(here().replace(/ /g, '_'))
+      clue.append(el('small', {}, 'Fill in the blank from ',
+        el('a', { href, target: '_blank', rel: 'noopener' }, here())), el('p', {}, hint.clue))
+    }
+    if (question) clue.append(el('small', {}, 'Work backwards from ' + game.to.title), el('p', {}, question))
     clue.hidden = false
     help.textContent = 'Hide clue'
     help.setAttribute('aria-expanded', 'true')
@@ -114,7 +118,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
 
   function showTools() {
     const playing = game.status === 'playing' && hasStarted
-    help.hidden = !playing || !canNudge(game, missed) || !nudge(judge.linksFor(here()), titles())
+    help.hidden = !playing || !canNudge(game) || !(goalPrompt(game) || nudge(judge.linksFor(here()), titles()))
     ui.tools.hidden = !playing || !(game.stops.length || game.isPeaceful || !help.hidden)
   }
 
@@ -220,7 +224,6 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
 
   /** Saves before drawing, because the ending shows the updated streak. */
   function update(next, newest) {
-    if (next.stops !== game.stops) missed = false
     game = next
     clearIdeas()
     ui.choices.hidden = true
@@ -261,7 +264,6 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
       return say(`Did you mean ${call.title}? Press Peg it again if so.`)
     }
     if (call.kind === 'miss') {
-      missed = true
       say(`I couldn’t find a Wikipedia connection between ${call.here} and ${call.title}. ${costOfMiss(game)}`, !game.isPeaceful)
       return update(addMiss(game, call.title))
     }
@@ -293,9 +295,11 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     ui.undo.disabled = true
     say('Asking Wikipedia…')
     hang()
+    let clarifying = false
     try {
       const call = await judge(game, text, { confirmed })
       if (signal.aborted) return
+      clarifying = call.kind === 'choose' || call.kind === 'unsure'
       isBusy = false
       apply(call)
       if (signal.aborted) return
@@ -312,7 +316,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
         ui.stop.readOnly = false
         ui.peg.disabled = false
         ui.undo.disabled = !canTakeBack(game)
-        if (game.status === 'playing') clock.resume()
+        if (game.status === 'playing') clock.resume({ clarifying })
         focusNext()
       }
     }
