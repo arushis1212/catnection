@@ -91,8 +91,13 @@ export function scoreMove(from, next, leg, views, previous, goal, arrival) {
   const opening = obvious(from, next)
   const repeated = !opening && recurringTopic(from, next)
   const reverse = obvious(next, from)
-  const classification = reverse && ordinarySubject(next) && ordinarySubject(from)
-  const familiar = overlap.fraction >= 0.10 || overlap.shared >= 25 ||
+  // The lead may link an ordinary concept under a synonym ("in transit").
+  // Treat that as familiar even if a literal search missed the title.
+  const linkedLead = leg.article === next.title && leg.cost &&
+    next.sentences.slice(0, 2).includes(leg.before + leg.label + leg.after)
+  const classification = (reverse || linkedLead) && ordinarySubject(next) && ordinarySubject(from)
+  const familiar = leg.relation === 'Sold as' || leg.relation === 'Class rule' ||
+    overlap.fraction >= 0.10 || overlap.shared >= 25 ||
     (base(from.title).length >= 3 && named(from, base(next.title))) || classification
   const generic = broad(next)
   const direct = leg.relation && leg.relation !== 'In context'

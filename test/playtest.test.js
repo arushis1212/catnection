@@ -60,6 +60,17 @@ test('alternative attempts apply misses and free retries at the same stop', asyn
   assert.equal(run.lives, 2)
 })
 
+test('aliases of a miss cost only one kitten at the same stop', async () => {
+  const wiki = fixture({ lookup: async name => ({ title: name === 'Flora' ? 'Plants' : name, isExact: true }) })
+  const run = await replayGame({
+    start: 'Hillside', goal: 'Pollen bee', steps: [['Plants', 'Flora', 'Pavement', 'Daffodil']],
+  }, wiki)
+  assert.deepEqual(run.turns.map(t => t.kind), ['miss', 'refused', 'miss', 'stop'])
+  assert.equal(run.turns[1].reason, 'tried')
+  assert.equal(run.status, 'won')
+  assert.equal(run.lives, 1)
+})
+
 test('give up once all ideas for a step fail, never forcing the next article', async () => {
   const run = await replayGame({ start: 'Hillside', goal: 'Pollen bee', steps: ['Pavement', 'Daffodil'] }, fixture())
   assert.equal(run.status, 'abandoned')

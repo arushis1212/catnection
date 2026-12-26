@@ -42,9 +42,18 @@ export function namesOf({ title, aliases, description = '' }, ownText) {
   // The bare word of "Cars (film)" usually means something else.
   const main = name === title || isOrdinary ? [name] : []
   const all = [...main, ...aliases.filter(alias =>
+    // A verb redirect alone can be incidental ("transporting heat").
+    // Keep actual article links and noun uses in the other article.
+    !(isEveryday(name) && [name + 'ing', name + 'ed'].includes(alias)) &&
     !alias.endsWith(')') && !/(?:ically|ously|ively|ually|ially|icly|licly)$|^\w+ing (?:up|down|out|in|off|on|over|away|back)$/i.test(alias))]
     .filter((n) => USABLE_NAME.test(n) && !isIn(MISLEADING_WORDS, n))
-  const asWritten = (names) => (isOrdinary ? names.flatMap((n) => [n, lowerFirst(n)]) : names)
+  // A formal name can be capitalized while its everyday synonym is not.
+  // Only uncapitalize an alias independently when the lead explicitly
+  // identifies it as an alternative name.
+  const introduction = ownText.split('\n', 2).join(' ')
+  const introduced = n => n !== name && isEveryday(n) && introduction.includes(lowerFirst(n)) &&
+    new RegExp('\\b(?:referred to as|known as|called|also termed) ' + escapePattern(lowerFirst(n)) + '\\b').test(introduction)
+  const asWritten = names => names.flatMap(n => isOrdinary || introduced(n) ? [n, lowerFirst(n)] : [n])
   return { names: asWritten(all.filter((n) => !isEveryday(n))), everydayNames: asWritten(all.filter(isEveryday)) }
 }
 
@@ -97,12 +106,20 @@ function definingMention(article, names) {
 function independentText(article, other, finishing = false) {
   const targets = new Set([other.title, ...other.aliases])
   const names = new Set([...other.names, ...other.everydayNames].map(n => n.toLowerCase()))
+  const compounds = [...names].filter(name => name.includes(' '))
   const phrases = new Set()
   const subject = article.title.replace(/\s*\([^()]*\)$/, '')
   if (subject.includes(' ') && subject.split(' ').some(w => names.has(w.toLowerCase()))) {
     phrases.add(subject)
     phrases.add(lowerFirst(subject))
   }
+  // In a company biography, the company's capitalized short name does
+  // not establish a connection with the common noun it is named after.
+  // Preserve independent lower-case uses, including the naming story.
+  const root = subject.split(' ')[0]
+  const brand = subject !== root && root === other.title && [...other.names, ...other.everydayNames].includes(lowerFirst(root)) &&
+    /\b(?:company|corporation|brand|business|enterprise|retailer|manufacturer)\b/i.test(article.description)
+  if (brand) phrases.add(root)
   for (const { label, target, inInfobox, before } of [...article.links, ...article.noteLinks]) {
     if (targets.has(target)) continue
     if (!/\p{Lu}/u.test(label) && label.includes(' ')) {
@@ -117,7 +134,11 @@ function independentText(article, other, finishing = false) {
       }
       continue
     }
-    if (names.has(label.toLowerCase()) || label.split(/[^\p{L}\p{N}]+/u).some(w => names.has(w.toLowerCase()))) phrases.add(label)
+    // Embedded names aren't evidence for a different article. An ordinary
+    // head noun at the end ("Tsukiji fish market") still denotes its type.
+    if (names.has(label.toLowerCase()) || label.split(/[^\p{L}\p{N}]+/u).some(w => names.has(w.toLowerCase())) ||
+        (label.includes(' ') && compounds.some(name => label.toLowerCase().includes(name) &&
+          !label.endsWith(' ' + name)))) phrases.add(label)
   }
   if (!phrases.size) return article
   const original = new Map()
@@ -125,6 +146,12 @@ function independentText(article, other, finishing = false) {
     let text = line
     for (const phrase of phrases) {
       if (text.includes(phrase)) text = text.replaceAll(phrase, ' '.repeat(phrase.length))
+    }
+    // Even a lowercase company name may be a typo. Look for independent
+    // context such as a name origin, a logo or the common noun with an article.
+    if (brand && text.includes(lowerFirst(root)) && !/\b(?:logo|name|named|inspired by|depicts)\b/i.test(line)) {
+      const noun = new RegExp(patternFor([lowerFirst(root)]), 'gu')
+      text = text.replace(noun, (match, i) => /\b(?:a|an|the) $/i.test(line.slice(0, i)) ? match : ' '.repeat(match.length))
     }
     if (text !== line) original.set(text, line)
     return text

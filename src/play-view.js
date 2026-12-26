@@ -258,6 +258,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     }
     if (call.kind === 'refused') {
       hang()
+      if (call.reason === 'tried') return say(`You already tried ${call.title} here. Your kittens are safe.`)
       return say(REFUSALS[call.reason], true)
     }
     if (call.kind === 'unsure') {
@@ -268,7 +269,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     if (call.kind === 'miss') {
       missed = true
       say(`I couldn’t find a Wikipedia connection between ${call.here} and ${call.title}. ${costOfMiss(game)}`, !game.isPeaceful)
-      return update(addMiss(game))
+      return update(addMiss(game, call.title))
     }
     if (call.kind === 'arrival') {
       say(`${call.title} it is. You made it!`)

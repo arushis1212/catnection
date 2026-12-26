@@ -1,4 +1,5 @@
 import { checkSense } from './facts.js'
+import { activityProof, classRule, definingUse, eventProof, productProof } from './specifics.js'
 import { catchAll } from './closeness.js'
 import { fieldDefinition, topicalProof, clearerProof, fractionOf, incidentalTrade, roleProof, uncertainSense } from './relationships.js'
 import { whyTooBroad } from './broad.js'
@@ -61,6 +62,7 @@ const findName = (a, b) => mention(a, b) || mention(b, a)
 const articleTie = (a, b) => findLink(a, b) || findName(a, b)
 const roleTie = (a, b) => roleProof(a, b) || roleProof(b, a)
 const option = page => ({ title: page.title, description: page.description ?? '' })
+const supportedAction = (a, b) => activityProof(a, b) || activityProof(b, a) || eventProof(a, b) || eventProof(b, a)
 
 function finishTie(a, b) {
   const link = sentenceLink(a, b)
@@ -72,7 +74,7 @@ function finishTie(a, b) {
   if (link && !comparison && !catchAll(link.before) && shared >= 5 && fraction >= 0.05) return link
   const related = shared >= 3 && fraction >= 0.02
   const strong = (source, other) => findStrongMention(source, other, related)
-  return mention(a, b, strong) || mention(b, a, strong)
+  return supportedAction(a, b) || mention(a, b, strong) || mention(b, a, strong)
 }
 
 /** An ambiguous spelling can warrant a free retry, never acceptance. */
@@ -153,7 +155,12 @@ export function createReferee(wiki) {
     if (checked.has(key)) return checked.get(key)
     const check = finishing ? finishTie : articleTie
     let proof = fractionOf(a, b) || fieldDefinition(a, b) || fieldDefinition(b, a) || check(a, b) || await characterTie(a, b, check)
-    if (!proof && !finishing) proof = roleTie(a, b) || await subtypeTie(a, b) || await subtypeTie(b, a) || await sharedTie(a, b)
+    if (!finishing && !proof?.cost && !proof?.relation && !proof?.wikiquote && !proof?.related) {
+      proof = definingUse(a, b) || definingUse(b, a) || proof
+    }
+    if (!proof && !finishing) proof = supportedAction(a, b) || roleTie(a, b) ||
+      productProof(a, b) || productProof(b, a) || classRule(a, b) || classRule(b, a) ||
+      await subtypeTie(a, b) || await subtypeTie(b, a) || await sharedTie(a, b)
     if (!proof && !finishing && wiki.dialogueFor) {
       for (const [work, other] of [[a, b], [b, a]]) {
         if (!story(work)) continue
@@ -280,6 +287,15 @@ export function createReferee(wiki) {
     if (lookup.isExact) return lookup
     const title = await pickMeaning(game, here, lookup.meanings ?? [], guess, true)
     if (title?.choices) return title
+    if (!title && lookup.meanings?.length) {
+      const [current] = await open([here])
+      // Don't offer a homonym when the word already names this subject
+      // and none of the other meanings has passed the evidence check.
+      if (lookup.meanings.includes(current.title) ||
+          current.title.toLowerCase().startsWith(guess.toLowerCase() + ' ')) {
+        return { ambiguous: true }
+      }
+    }
     return { title, found: lookup.title, isExact: false }
   }
 
@@ -301,6 +317,7 @@ export function createReferee(wiki) {
     const here = game.stops.at(-1)?.title ?? game.from.title
     const resolved = await resolveGuess(game, here, guess)
     if (resolved.choices) return { kind: 'choose', choices: resolved.choices }
+    if (resolved.ambiguous) return { kind: 'refused', title: guess, reason: 'ambiguous' }
     const { found, isExact } = resolved
     let { title } = resolved
     if (!title) return { kind: 'unsure', title: found }
@@ -353,6 +370,7 @@ export function createReferee(wiki) {
       const alternative = await pickMeaning(game, here, alternatives, guess)
       if (alternative && alternative !== title) return { kind: 'unsure', title: alternative }
     }
+    if (!leg && game.missedTitles?.includes(title)) return { kind: 'refused', title, reason: 'tried' }
     if (!leg) return { kind: 'miss', title, here }
     if (isDestination) return { kind: 'arrival', title, arrival: leg }
 

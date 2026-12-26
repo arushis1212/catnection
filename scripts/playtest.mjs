@@ -72,7 +72,7 @@ export async function replayGame(plan, wiki) {
     } else if (result.kind === 'arrival') {
       game = arrive(game, result.arrival)
       finish = 'typed'
-    } else if (result.kind === 'miss') game = addMiss(game)
+    } else if (result.kind === 'miss') game = addMiss(game, result.title)
     else freeRetries++
     return result
   }

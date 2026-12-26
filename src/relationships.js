@@ -99,6 +99,16 @@ export function clearerProof(a, b, proof) {
   const original = passage(proof)
   const shortened = original.includes('…')
   const originalLead = source.sentences.slice(0, 3).includes(original)
+  // A descriptive link label can conceal the obvious noun in the very
+  // same sentence. Preserve the link's strength and show the noun.
+  if (proof.cost && proof.isPassing && !other.title.endsWith(')') && !shortened &&
+      label.toLowerCase() !== main && other.names.concat(other.everydayNames).includes(main)) {
+    const match = new RegExp('\\b' + escapePattern(main) + 's?\\b').exec(original)
+    if (match) return { ...proof, ...quote(original, match) }
+  }
+  // Keep a lower-case word from the naming story instead of replacing
+  // it with a shorter opening sentence about the eponymous company.
+  if (label === main && source.title.startsWith(other.title + ' ') && /\b(?:logo|name|flag)\b/i.test(original)) return proof
   const weak = TIME_ASIDE.test(proof.before) || !proof.before && !proof.after ||
     /^See also: /.test(proof.before) || /\b(?:transitions between|sound of|campaign|tour in)\b/i.test(original)
   if (proof.isPassing && !source.title.endsWith(')') && base(source.title) !== main) {
