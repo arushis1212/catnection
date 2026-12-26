@@ -12,6 +12,48 @@ const page = (title, topics = [], sentences = []) => ({
   title, aliases: [], sentences, links: topics.map(target => ({ target, label: target })),
 })
 
+test('a signature trait is familiar even when only the title character mentions it', async () => {
+  const film = { ...page('Milo', ['Milo (character)']), description: 'Animated film' }
+  const hero = { ...page('Milo (character)'), text: 'Milo is a purple-skinned giant.' }
+  const colour = { ...page('Purple'), text: 'Purple is a colour. Many plants are purple. Some grapes are purple.' }
+  const end = page('Destination')
+  const judge = createReferee({
+    lookup: async title => ({ title, isExact: true }),
+    fetchPages: async titles => [film, hero, colour, end].filter(a => titles.includes(a.title)).map(a => ({ ...a, card: { views: 5 } })),
+    otherMeanings: async () => [],
+  })
+  const { stop, arrival } = await judge({ from: film, to: end, stops: [] }, colour.title)
+  assert.equal(stop.leg.article, hero.title)
+  assert.ok(stop.points <= 25, String(stop.points))
+  assert.equal(arrival, null)
+})
+
+test('an alternate label in a definition gets the same treatment as a literal category', () => {
+  const next = page('Wind instrument')
+  const score = (label, after) => {
+    const before = 'An oboe is a '
+    const current = page('Oboe', [next.title], [before + label + after])
+    return scoreMove(current, next, { article: current.title, before, label, after, cost: 1 }, 10)
+  }
+  const plain = score('wind instrument', '.')
+  const linked = score('wind', ' musical instrument.')
+  assert.equal(plain.points, linked.points)
+  assert.ok(plain.points < 30)
+})
+
+test('an unexpected use can beat a rare category, even with high readership', () => {
+  const part = page('Ceramic')
+  const object = page('Spacecraft heat shield', ['Spaceflight', 'Insulation'])
+  const detail = { article: object.title, before: 'These tiles are made of ', label: 'ceramic', after: '.', isPassing: true, cost: 4 }
+  const game = (leg, views) => scoreMove(part, object, leg, views, null, page('Space station'), { cost: 2 })
+  const frequent = game(detail, 50000)
+  assert.ok(frequent.points >= 75)
+  assert.ok(game(detail, 5).points - frequent.points <= 6)
+  const coincidence = game({ ...detail, before: 'The new logo is similar to ', isMutual: true }, 5)
+  assert.ok(coincidence.points <= 35)
+  assert.equal(frequent.breakdown.reduce((sum, [, n]) => sum + n, 0), frequent.points)
+})
+
 test('all pairs have a sourced pick between two real stops and can recognize it', () => {
   assert.equal(picks.length, PAIRS.length)
   for (const [from, to] of PAIRS) {

@@ -213,3 +213,35 @@ test('an ungrounded homonym of the current title does not send someone into a re
   assert.equal(call.kind, 'refused')
   assert.equal(call.reason, 'ambiguous')
 })
+
+test('a team event needs a sport, a roster and matching evidence from the article', async () => {
+  const team = page('Team sport', 'A competitive sport.')
+  const event = (category, size) => page('Canoe racing',
+    '{{Infobox sport\n| team = ' + size + '\n| category = ' + category + '\n}}\nA crew consists of 12 team members.')
+  const play = async race => judge(race, team)(createGame(race, goal), team.title)
+  const race = event('Paddle sport', 12)
+  const result = await play(race)
+  assert.equal(result.stop.leg.label, '12 team members')
+  assert.ok(result.stop.points < 70)
+  assert.notEqual((await play(event('Workplace', 12))).kind, 'stop')
+  assert.notEqual((await play(event('Paddle sport', 6))).kind, 'stop')
+  assert.notEqual((await judge(race, team)(createGame(race, team), team.title)).kind, 'arrival')
+})
+
+test('a compound name can be explained without claiming it contains an ingredient', async () => {
+  const food = page('Orchard cream', 'Orchard [[cream]] is a spread. This contains no actual dairy cream. ' +
+    'It contains no dairy cream and the term cream refers only to the texture.')
+  const ingredient = page('Cream', 'Cream is a dairy product.')
+  const check = judge(food, ingredient)
+  const move = await check(createGame(ingredient, goal), food.title)
+  assert.equal(move.stop.leg.relation, 'Namesake')
+  assert.match(move.stop.leg.after, /refers only to the texture/)
+  assert.ok(move.stop.points <= 25)
+  assert.notEqual((await check(createGame(ingredient, food), food.title)).kind, 'arrival')
+})
+
+test('prefer a definition to an organization with the same capitalized word', () => {
+  const subject = page('Dune fox', 'The dune fox (Vulpes) is a small wild fox. The Fox Research Group studied it.')
+  const proof = { article: subject.title, before: 'The ', label: 'Fox', after: ' Research Group studied it.' }
+  assert.match(clearerProof(subject, page('Fox', 'An animal.'), proof).before, /small wild/)
+})

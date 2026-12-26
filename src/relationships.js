@@ -129,6 +129,21 @@ function openingProof(source, other, proof) {
   return null
 }
 
+// Prefer "the ... is a small wild cat" to a capitalized word in the
+// name of an organization. Require a direct definition of this subject.
+function categoryInLead(source, other, proof) {
+  const name = base(other.title)
+  if (other.title.endsWith(')') || !/^[a-z]{3,}$/.test(name) ||
+      proof.label !== other.title || !/^ \p{Lu}/u.test(proof.after)) return null
+  const lead = source.sentences[0] ?? ''
+  const subject = escapePattern(base(source.title))
+  const start = new RegExp('^(?:the |an? )?' + subject + '(?: \\([^()]*\\))? (?:is|was) an? ', 'i').exec(lead)
+  if (!start) return null
+  const match = new RegExp('\\b' + name + '\\b').exec(lead.slice(start[0].length))
+  if (!match || match.index > 45 || /\b(?:not|with|of|unlike|for|from)\b/.test(match.input.slice(0, match.index))) return null
+  return { ...proof, ...quote(lead, { 0: match[0], index: start[0].length + match.index }) }
+}
+
 /** Rerank only passages about an already verified subject. Never promote
  * the strength of a link or change what it points at to improve the quote. */
 export function clearerProof(a, b, proof) {
@@ -138,14 +153,41 @@ export function clearerProof(a, b, proof) {
   const other = source === a ? b : a
   const label = proof.label
   const main = base(other.title)
+  // A compound can be named after something it explicitly does not
+  // contain. Show the naming explanation and never call it an ingredient.
+  if (base(source.title).endsWith(' ' + main) && /^[a-z]{3,}$/.test(main)) {
+    const denial = new RegExp('\\bcontains? no (?:[a-z]+ ){0,2}' + main + '\\b', 'i')
+    const term = new RegExp('\\bterm (' + main + ') refers (?:only )?to\\b', 'i')
+    for (const line of source.sentences) {
+      const match = term.exec(line)
+      if (match && denial.test(line)) return { ...proof, relation: 'Namesake',
+        ...quote(line, { 0: match[1], index: match.index + 5 }) }
+    }
+  }
   const original = passage(proof)
   const shortened = original.includes('…')
   const originalLead = source.sentences.slice(0, 3).includes(original)
+  // With a link each way, a sentence about both subjects is more useful
+  // than a detail about a third party. Keep the exact target or its alias.
+  if (proof.isMutual && !originalLead && !wordInDescription(base(source.title), original)) {
+    const phrase = new RegExp('\\b' + escapePattern(main) + 's? (?:[a-z-]+ ){0,2}' +
+      escapePattern(base(source.title)) + 's?\\b', 'i')
+    const names = [source.title, ...source.aliases]
+    const reverse = other.links.find(link => names.includes(link.target) && !backgroundReference(link) &&
+      phrase.test(passage(link)))
+    if (reverse) return { ...proof, article: other.title, before: reverse.before, label: reverse.label, after: reverse.after }
+    const noun = base(source.title)
+    if (/^[a-z]{4,}$/.test(noun) && source.names.concat(source.everydayNames).includes(noun)) {
+      const line = other.sentences.find(s => phrase.test(s) && !/\b(?:no|not|never|unlike)\b/i.test(s))
+      const match = line && new RegExp('\\b' + noun + 's?\\b').exec(line)
+      if (match) return { ...proof, article: other.title, ...quote(line, match) }
+    }
+  }
   if (!proof.cost && base(source.title).endsWith(' ' + main)) {
     const story = storySubject(source, main)
     if (story) return { ...proof, ...story, relation: 'In context' }
   }
-  const opening = openingProof(source, other, proof) || openingProof(other, source, proof)
+  const opening = categoryInLead(source, other, proof) || openingProof(source, other, proof) || openingProof(other, source, proof)
   if (opening) return opening
   if (!proof.cost && label.toLowerCase() === main && !other.title.endsWith(')')) {
     const term = new RegExp('\\b' + escapePattern(main) + 's?\\b')
@@ -177,7 +219,7 @@ export function clearerProof(a, b, proof) {
   // it with a shorter opening sentence about the eponymous company.
   if (label === main && source.title.startsWith(other.title + ' ') && /\b(?:logo|name|flag)\b/i.test(original)) return proof
   const background = backgroundReference(proof)
-  const weak = background || !proof.before && !proof.after ||
+  const weak = background || !proof.before && !proof.after || /\(see $/i.test(proof.before) ||
     /^See also: /.test(proof.before) || /\b(?:transitions between|sound of|campaign|tour in)\b/i.test(original)
   if (proof.isPassing && !source.title.endsWith(')') && base(source.title) !== main) {
     const lead = other.sentences[0] ?? ''
@@ -206,6 +248,7 @@ export function clearerProof(a, b, proof) {
   if (source.links.some(l => l.label === label && l.target !== other.title && !other.aliases.includes(l.target))) return proof
   if (originalLead && !weak && !shortened) return proof
   const labels = [label]
+  if (main.length > 3 && !other.title.endsWith(')') && !label.endsWith('s')) labels.push(label + 's')
   if (main.length > 3 && !other.title.endsWith(')')) {
     labels.push('under' + main)
   }
@@ -216,9 +259,12 @@ export function clearerProof(a, b, proof) {
     if (!line.includes(label) || line === original || line.length > 310) continue
     const match = pattern.exec(line)
     if (!match || backgroundReference(quote(line, match))) continue
-    if (background && !ROLE.test(line) && !/\b(?:capital|home|member|part) of\b/i.test(line)) continue
+    const purpose = /\b(?:(?:capital|home|member|part|material) (?:of|for)|discoveries in)\b/i.test(line)
+    if (background && !ROLE.test(line) && !purpose) continue
     if (sales.test(line) || /\b(?:award|medal|honou?r|prize)\b/i.test(line)) continue
-    const rank = (i < 3 ? 4 : 0) + (ROLE.test(line) ? 4 : 0) + (line.toLowerCase().includes(base(source.title)) ? 2 : 0)
+    const phrase = line.toLowerCase().includes(main + ' ' + base(source.title))
+    const rank = (i < 3 ? 4 : 0) + (ROLE.test(line) || purpose ? 4 : 0) +
+      (phrase ? 5 : line.toLowerCase().includes(base(source.title)) ? 2 : 0)
       + (line.length < 170 ? 1 : 0)
     if (rank > score) {
       score = rank

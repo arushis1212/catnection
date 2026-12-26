@@ -1,5 +1,5 @@
 import { checkSense } from './facts.js'
-import { activityProof, classRule, definingUse, equipmentProof, eventProof, habitatProof, productProof } from './specifics.js'
+import { activityProof, classRule, definingUse, equipmentProof, eventProof, habitatProof, productProof, teamSize } from './specifics.js'
 import { backgroundReference, catchAll } from './closeness.js'
 import { fieldDefinition, topicalProof, clearerProof, fractionOf, incidentalTrade, roleProof, uncertainSense } from './relationships.js'
 import { whyTooBroad } from './broad.js'
@@ -170,6 +170,7 @@ export function createReferee(wiki) {
       proof = definingUse(a, b) || definingUse(b, a) || proof
     }
     if (!proof && !finishing) proof = supportedAction(a, b) || roleTie(a, b) ||
+      teamSize(a, b) || teamSize(b, a) ||
       productProof(a, b) || productProof(b, a) || classRule(a, b) || classRule(b, a) ||
       await subtypeTie(a, b) || await subtypeTie(b, a) || await sharedTie(a, b)
     if (!proof && !finishing && wiki.dialogueFor) {
@@ -188,7 +189,7 @@ export function createReferee(wiki) {
       }
     }
     proof = topicalProof(a, b, clearerProof(a, b, proof))
-    if (finishing && proof && backgroundReference(proof)) proof = null
+    if (finishing && proof && (backgroundReference(proof) || proof.relation === 'Namesake')) proof = null
     checked.set(key, proof)
     return proof
   }
@@ -213,6 +214,35 @@ export function createReferee(wiki) {
     return null
   }
 
+  // Disambiguation pages also link examples and related topics. Before
+  // ranking a connection, check that the player actually named its subject.
+  function namesMeaning(current, page, guess) {
+    const base = title => title.toLowerCase().replace(/^the /, '').replace(/\s*\([^()]*\)$/, '')
+    const key = base(guess)
+    const names = [page.title, ...page.aliases]
+    if (base(page.title) === key || base(page.title) + 's' === key) return true
+    const namedLink = ({ label, target }) => base(label) === key && names.includes(target)
+    if (current.links.some(namedLink) || current.noteLinks.some(namedLink)) return true
+    // A redirect with the same bare name as the current subject needs
+    // a specific link above. It can be a second, unrelated sense.
+    if (base(current.title) === key) return false
+    if (page.aliases.some(name => base(name) === key)) return true
+    // Some alternate names are in the definition rather than redirects.
+    // Only consider a name that is also used in the source article.
+    if (!/^[a-z]{3,}$/.test(key)) return false
+    const word = new RegExp('\\b' + key + 's?\\b', 'i')
+    if (!word.test(current.fullText)) return false
+    const aka = new RegExp('\\b(?:called|known as|referred to as) (?:an? )?(?:[a-z-]+ or )?["“]?' + key + 's?\\b', 'i')
+    if (page.sentences.slice(0, 8).some(line => aka.test(line))) return true
+    // A compound phrase already checked as a synonym by the referee
+    // can be the one that sent the player to this disambiguation page.
+    if (page.aliases.some(alias => base(alias).endsWith(' ' + key))) {
+      const evidence = mention(current, page)?.label
+      if (evidence && word.test(evidence)) return true
+    }
+    return false
+  }
+
   /** Favors meanings that connect to the current stop and can also reach the destination. */
   async function pickMeaning(game, here, meanings, guess, offerChoices = false) {
     if (!meanings.length) return null
@@ -229,8 +259,9 @@ export function createReferee(wiki) {
       !isMissing && !onTheLine.has(title) && (title === end.title || !whyTooBroad(title)))
     const choices = (first) => [...new Set([first, ...candidates])].filter(p => p.title !== end.title)
       .slice(0, 3).map(option)
-    const links = candidates.filter((page) => findLink(current, page))
-    const mentions = candidates.filter((page) => !links.includes(page) && findName(current, page))
+    const named = candidates.filter(page => namesMeaning(current, page, guess))
+    const links = named.filter((page) => findLink(current, page))
+    const mentions = named.filter((page) => !links.includes(page) && findName(current, page))
     const connected = links.length ? links : mentions
     const score = (page) => contextScore(current, page, guess)
       + (page.title === end.title ? Number(!!finishTie(current, end)) : 2 * Number(!!finishTie(page, end)))
@@ -253,7 +284,7 @@ export function createReferee(wiki) {
       }
     }
     if (best) return best.title
-    for (const page of candidates) {
+    for (const page of named) {
       if (await characterTie(current, page)) return page.title
     }
     return null
@@ -266,7 +297,12 @@ export function createReferee(wiki) {
     const candidates = await open(others.slice(0, MEANINGS_TO_READ))
     // Prefer a sense which explicitly references this subject. A passing
     // use of the same spelling can't establish an unrelated meaning.
-    const linked = candidates.filter(p => !p.isMissing && !whyTooBroad(p.title))
+    // A longer name is plausible here if the article uses both the bare
+    // word and an explicit link to the longer name (e.g. radio broadcasting).
+    const expands = p => leg.label.toLowerCase() === page.title.toLowerCase() &&
+      p.title.startsWith(page.title + ' ') && current.links.some(l => l.target === p.title)
+    const linked = candidates.filter(p => !p.isMissing && !whyTooBroad(p.title) &&
+      (namesMeaning(current, p, page.title) || expands(p)))
       .map(p => ({ page: p, link: sentenceLink(current, p) }))
       .filter(p => p.link).sort((a, b) => a.link.cost - b.link.cost)
     const exact = linked.filter(({ link }) => link.label.toLowerCase() === current.title.toLowerCase())
@@ -286,6 +322,7 @@ export function createReferee(wiki) {
     const known = opened.get(normalizeTitle(guess))
     if (known) return { title: known.title, isExact: true }
     let lookup = await wiki.lookup(guess)
+    let meaning = guess
     if (!lookup.isExact && guess.includes(' ')) {
       const [current] = await open([here])
       const noun = guess.split(' ').at(-1)
@@ -293,11 +330,14 @@ export function createReferee(wiki) {
       if ((counted && current.fullText.toLowerCase().includes(guess.toLowerCase())) ||
           (!lookup.meanings && noun.length >= 6 && current.fullText.toLowerCase().includes(noun.toLowerCase()))) {
         const shorter = await wiki.lookup(noun)
-        if (counted || shorter.meanings) lookup = shorter
+        if (counted || shorter.meanings) {
+          lookup = shorter
+          meaning = noun
+        }
       }
     }
     if (lookup.isExact) return lookup
-    const title = await pickMeaning(game, here, lookup.meanings ?? [], guess, true)
+    const title = await pickMeaning(game, here, lookup.meanings ?? [], meaning, true)
     if (title?.choices) return title
     if (!title && lookup.meanings?.length) {
       const [current] = await open([here])
@@ -381,6 +421,10 @@ export function createReferee(wiki) {
       const alternatives = (await wiki.otherMeanings(title)).filter((meaning) => meaning !== title)
       const alternative = await pickMeaning(game, here, alternatives, guess)
       if (alternative && alternative !== title) return { kind: 'unsure', title: alternative }
+      const activity = alternatives.find(t => t.toLowerCase() === title.toLowerCase() + 'ing')
+      if (activity && !whyTooBroad(activity) && new RegExp('\\b' + escapePattern(activity) + '\\b', 'i').test(current.fullText)) {
+        return { kind: 'unsure', title: activity }
+      }
     }
     if (!leg && game.missedTitles?.includes(title)) return { kind: 'refused', title, reason: 'tried' }
     if (!leg) return { kind: 'miss', title, here }

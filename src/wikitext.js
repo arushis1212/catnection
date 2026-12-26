@@ -179,7 +179,8 @@ function notesIn(block, { hasLabels }) {
     if (key && LAYOUT_SETTING.test(key)) return []
     label = key ?? label
     const note = showLinkBars(value).trim()
-    const isReadable = /\p{L}/u.test(note) && !PICTURE_OPTION.test(note) && !FILE_NAME.test(note)
+    const roster = hasLabels && /^team$/i.test(label) && /^\d{1,2}$/.test(note)
+    const isReadable = roster || /\p{L}/u.test(note) && !PICTURE_OPTION.test(note) && !FILE_NAME.test(note)
     return isReadable ? [hasLabels ? withLabel(label, note) : note] : []
   })
 }

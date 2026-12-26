@@ -30,7 +30,7 @@ export function backgroundReference({ before = '', label = '', after = '' }) {
   if (/\b(?:chief|commander|member|officer|surgeon|leader) of $/i.test(before) && /^['’]s /.test(after)) return true
   if (/^ (?:fold|pattern|shape|motif)\b/i.test(after) && /\b(?:basic|simple|named|so-called) $/i.test(before)) return true
   const line = before + label + after
-  if (/\b(?:toppings?|ingredients?|condiments?|made (?:from|of)|used (?:for|to)|consists? of|components?|contains?)\b/i.test(line)) return false
+  if (/\b(?:toppings?|ingredients?|condiments?|made (?:from|of)|used (?:for|to)|consists? of|components?|contains?|material for|discoveries in)\b/i.test(line)) return false
   const listed = /, (?:[\w-]+ )?$/.test(before) && /^, /.test(after)
   return listed && (line.split(', ').length >= 7 || /\b(?:may include|investing|expenditures? on)\b/i.test(before))
 }

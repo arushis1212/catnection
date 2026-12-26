@@ -10,6 +10,24 @@ const negative = /\b(?:not|never|unlike|instead of|without|rather than|failed to
 const word = title => new RegExp('\\b' + escapePattern(title) + 's?\\b', 'i')
 const ownTitle = page => page.title.replace(/ \([^()]+\)$/, '')
 
+// A size alone might refer to a workplace, a league, or support staff.
+// Require the sport classification and a matching number of participants.
+export function teamSize(activity, category) {
+  if (category.title !== 'Team sport') return null
+  const fields = [...activity.fields]
+  if (!fields.some(line => /^Category: .*\bsport\b/i.test(line))) return null
+  const size = fields.map(line => /^Team: (\d{1,2})\b/.exec(line)).find(Boolean)
+  if (!size || Number(size[1]) < 2) return null
+  const members = new RegExp('\\b' + size[1] + ' (?:team members|players|competitors)\\b', 'i')
+  for (const line of activity.sentences) {
+    const match = members.exec(line)
+    if (match && !negative.test(line) && /\b(?:team|crew|side)\b/i.test(line)) {
+      return sentence(activity, line, match, 'Team size')
+    }
+  }
+  return null
+}
+
 function subjectNames(title) {
   // A surname can include particles that are capitalized at the
   // beginning of a sentence ("van ...", "de ...", "von ...").

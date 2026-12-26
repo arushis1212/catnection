@@ -1,0 +1,108 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createGame } from '../src/game.js'
+import { createReferee } from '../src/referee.js'
+import { extractLinks } from '../src/wikitext.js'
+
+const page = (title, text, aliases = []) => ({ title, aliases, text, links: extractLinks(text), card: {} })
+const destination = page('Destination', 'The goal.')
+
+function play(start, guess, meanings, { primary, goal = destination } = {}) {
+  const pages = [start, ...meanings, goal, ...(primary ? [primary] : [])]
+  const names = meanings.map(p => p.title)
+  const judge = createReferee({
+    fetchPages: async titles => pages.filter(p => titles.includes(p.title)),
+    lookup: async () => primary ? { title: primary.title, isExact: true } :
+      { title: names[0], meanings: names, isExact: false },
+    otherMeanings: async () => names,
+    sharedSources: async () => [],
+  })
+  return judge(createGame(start, goal), guess)
+}
+
+test('a repeated bare name cannot silently become a different article on the disambiguation page', async () => {
+  for (const [word, current, distractor] of [
+    ['Rock', 'Rock (geology)', 'Diamond'],
+    ['Scale', 'Scale (music)', 'Interval'],
+  ]) {
+    const start = page(current, 'Examples include [[' + distractor + ']].')
+    // The list also contains a redirect whose target links back to the
+    // current subject. Neither connection gives the intended meaning.
+    const redirect = page('Other subject', 'Includes [[' + current + ']].', [word + ' (other)'])
+    const result = await play(start, word.toLowerCase(), [start, redirect, page(distractor, 'A [[Destination]].')])
+    assert.equal(result.kind, 'refused')
+    assert.equal(result.reason, 'ambiguous')
+  }
+})
+
+test('a destination shortcut cannot win the ranking without the guessed name', async () => {
+  const start = page('Craft', 'Materials include [[Thread]] and [[Floss (thread)|embroidery thread]].')
+  const side = page('Thread', 'Directly linked to [[Destination]].')
+  const floss = page('Floss (thread)', 'Useful material.')
+  const r = await play(start, 'floss', [side, floss])
+  assert.equal(r.stop.title, floss.title)
+  assert.equal(r.arrival, null)
+  const direct = await play(start, 'floss', [page('Floss (dance)', 'A dance.'), side], { goal: side })
+  assert.equal(direct.kind, 'unsure')
+})
+
+test('a linked article in a disambiguation list is not automatically the guessed concept', async () => {
+  for (const title of ['Toy', 'Town square', 'Square dance']) {
+    const start = page('Puzzle', 'It mentions [[' + title + ']].')
+    const side = page(title, 'Another article.')
+    const result = await play(start, 'Square', [page('Square (shape)', 'A shape.'), side])
+    assert.equal(result.kind, 'unsure')
+    assert.equal(result.title, 'Square (shape)')
+  }
+})
+
+test('keep an explicit alias when the official page has a different name', async () => {
+  const start = page('Plate', 'It holds [[Fruit preserves]].')
+  const spread = page('Fruit preserves', 'A sweet food.', ['Jelly (spread)'])
+  const result = await play(start, 'Jelly', [page('Jelly (song)', 'A song.'), spread])
+  assert.equal(result.stop.title, spread.title)
+  const linked = await play(page('Plate', 'It holds [[Fruit preserves|jelly]].'), 'jelly', [
+    page('Jelly (song)', 'A song.'), page('Fruit preserves', 'A sweet food.'),
+  ])
+  assert.equal(linked.stop.title, 'Fruit preserves')
+})
+
+test('a genuine namesake still works if the current article explicitly links to it', async () => {
+  const start = page('Scale (music)', 'It is unrelated to a [[Scale (instrument)|scale]].')
+  const device = page('Scale (instrument)', 'A device.')
+  const result = await play(start, 'scale', [start, device])
+  assert.equal(result.stop.title, device.title)
+})
+
+test('other meanings of a real article cannot suggest a disambiguation list tangent', async () => {
+  const result = await play(page('Mineral', 'It includes [[Crystal]].'), 'Stone', [
+    page('Crystal', 'A solid.'),
+  ], { primary: page('Stone', 'A book.') })
+  assert.equal(result.kind, 'miss')
+  assert.equal(result.title, 'Stone')
+})
+
+test('a bare mention can expand to a linked phrase but not an unrelated named topic', async () => {
+  // Longer articles with no shared links trigger the referee's second sense check.
+  const links = name => Array.from({ length: 12 }, (_, i) => `[[${name} ${i}]]`).join(' ')
+  const primary = page('Radio', 'Listeners turn on the radio to hear radio programs from local radio stations. ' + links('Source'))
+  for (const [title, expected] of [['Radio broadcasting', 'Radio broadcasting'], ['News', 'Radio']]) {
+    const start = page('Station', `Station is a radio service. It also features [[${title}]]. ` + links('Feature'))
+    const result = await play(start, 'Radio', [page(title, 'A topic.')], { primary })
+    assert.equal(result.stop.title, expected)
+  }
+})
+
+test('a common name in a definition still counts when both articles use it', async () => {
+  const drink = page('Milk tea', 'It contains [[Tapioca pearl]]s, sometimes called boba.')
+  const topping = page('Tapioca pearl', 'These are commonly referred to as pearls or boba.')
+  const result = await play(drink, 'boba', [drink, topping])
+  assert.equal(result.stop.title, topping.title)
+  const other = page('Hot tea', 'It contains [[Tapioca pearl]]s.')
+  assert.notEqual((await play(other, 'boba', [drink, topping])).kind, 'stop')
+})
+
+test('ordinary plural nouns retain the singular sense', async () => {
+  const result = await play(page('Robot', 'It has an [[Arm]].'), 'arms', [page('Arm', 'An arm.')])
+  assert.equal(result.stop.title, 'Arm')
+})

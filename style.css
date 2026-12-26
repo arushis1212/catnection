@@ -163,10 +163,9 @@ footer { max-width: 740px; margin: 28px auto 0; padding: 8px 16px; border-radius
 .highlight > b, .compare > b { color: #983b45; display: block; font-size: 16px; margin-bottom: 6px; }
 .compare { background: #e6edcf; }
 .compare p { margin-bottom: 12px; }
-.proof { list-style: none; padding: 0; }
-.proof h3 { line-height: 1.2; margin-bottom: 6px; }
-.proof mark { background: white; color: inherit; border-radius: 5px; padding: 0 3px; }
-.proof small { display: block; margin-top: 6px; color: var(--soft); }
+.highlight h3 { line-height: 1.2; margin-bottom: 6px; }
+.move-tip { margin: 16px auto; max-width: 45ch; text-wrap: balance; overflow-wrap: anywhere; }
+.move-tip b { display: block; }
 .encore span { display: block; margin: 6px auto; font: 18px/1.4 Delius, cursive; }
 #done details { text-align: left; margin-top: 14px; overflow-wrap: anywhere; }
 #done summary { font-size: 18px; }

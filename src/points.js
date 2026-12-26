@@ -1,8 +1,9 @@
+import { backgroundReference } from './closeness.js'
 import { topicOverlap } from './evidence.js'
 import { EVERYDAY_WORDS } from './everyday-words.js'
 import { escapePattern } from './wikitext.js'
 
-// Article popularity is one input. It accounts for at most 25 points.
+// Readership only breaks ties between discoveries, with at most six points.
 
 const MAX_POINTS = 100
 const MIN_POINTS = 10
@@ -34,7 +35,7 @@ const obvious = (a, b) => named(b, a.title + ' ' + (a.description ?? ''))
 const broad = page => EVERYDAY_WORDS.has(base(page.title))
 // A geographic shortcut can be true and useful without being a discovery.
 // Leave specific neighbourhoods, buildings and venues eligible.
-const region = page => /^(?:(?:a|an|the) )?(?:[\w-]+ ){0,3}(?:subregion|region|province|territory|country|continent|archipelago) (?:in|of|comprising)\b/i.test(page.description ?? '')
+const region = page => /^(?:(?:a|an|the) )?(?:[\w-]+ ){0,3}(?:subregion|region|province|territory|country|continent|archipelago|mountain range) (?:in|of|around|comprising)\b/i.test(page.description ?? '')
 
 // A modifier on an existing common term ("outer space") adds specificity,
 // but switching to it shouldn't beat a move into a new subject.
@@ -113,56 +114,137 @@ function recurringDetail(from, next, leg) {
   return false
 }
 
-/** Surprise and evidence are separate. A rare page by itself cannot earn
- * the high tiers, and the editorial picks play no role in scoring. */
+// Compare the actual citation too. A linked adjective, redirect or job
+// title can define a topic without spelling out the name of its article.
+function inLead(page, leg) {
+  if (leg.article !== page.title || !leg.label) return false
+  const text = ((leg.before ?? '') + leg.label + (leg.after ?? '')).replace(/^…|…$/g, '')
+  return page.sentences.slice(0, 2).some(line => line.includes(text))
+}
+
+function definingTrait(from, leg) {
+  if (!leg.article || leg.article !== from.title && leg.article !== from.character) return false
+  if (/^(?:colou?rs?|species|genre|occupation|type|industry|medium): $/i.test(leg.before)) return true
+  if (/^[- ](?:skinned|haired|eyed|furred|colou?red|skin|hair|fur|plumage|eyes|coat|stripes)\b/i.test(leg.after)) return true
+  return leg.article === from.character && /\b(?:is|was) (?:an? )?[^.;]{0,50}$/i.test(leg.before)
+}
+
+// A player can make a surprising move with a very ordinary noun. Give
+// credit when the passage explains what it actually does in this context.
+function specificUse({ before = '', label = '', after = '' }) {
+  const context = before.slice(-75) + label + after.slice(0, 40)
+  if (/\b(?:not|never|unrelated to|unlike|rather than)\b/i.test(context)) return false
+  return /\b(?:made (?:of|from)|constructed (?:of|from)|built (?:of|from)|granules of|fabricated from|detect(?:ed|ing|s)?|invented|discovered|credited with|pioneer of|adopted in|composed|depict(?:s|ed)|family that includes)\b/i.test(context) ||
+    /\b(?:transmission|reception|used (?:in|to|for|as)) [^,.;]{0,42}$/i.test(before) ||
+    /^ (?:is |are |were )?(?:often |commonly )?used (?:in|to|for|as) /i.test(after)
+}
+
+// A move can carry the player into a new field even if the previous
+// subject occurs in the title of an artwork or the name of a device.
+function namedWork(next) {
+  return /\b(?:painting|novel|sculpture|play|film|book) by\b/i.test(next.description)
+}
+
+// A conspicuous example in the other direction is also an easy guess.
+// In particular, don't treat a lead ingredient, product range or title
+// character as a surprising connection just because the page is obscure.
+function obviousExample(from, next, leg, construction) {
+  if (named(from, next.description ?? '') && ordinarySubject(next)) return true
+  if (/\b(?:ubiquitous|commonly associated|most often used|usually served)\b/i.test(leg.before + leg.after)) return true
+  if (/\b(?:company|corporation|retailer|franchise|chain)\b/i.test(next.description) &&
+      recurringTopic(next, from)) return true
+  if (leg.article !== next.title) return false
+  if (!construction && ordinarySubject(next) && recurringTopic(next, from) &&
+      (broad(from) || /^ \(in [a-z]/i.test(leg.after))) return true
+  return /\b(?:title character|protagonist)\b/i.test(leg.before)
+}
+
+function distanceBonus(overlap) {
+  if (overlap.fraction >= 0.08 || overlap.shared >= 20) return 0
+  if (overlap.fraction >= 0.04 || overlap.shared >= 10) return 4
+  return 10
+}
+
+function familiarMove(from, next, leg, overlap, reverse, use) {
+  if (['Sold as', 'Class rule', 'Team size', 'Namesake'].includes(leg.relation)) return true
+  if (leg.relation === 'Fraction') return false
+  if (namedWork(next) && leg.article === next.title && !broad(from)) return false
+  if (overlap.fraction >= 0.10 || overlap.shared >= 25) return true
+  const ordinary = ordinarySubject(next) && ordinarySubject(from)
+  const classification = reverse && ordinary || leg.isMutual && (leg.isPassing ||
+    ordinary && (overlap.fraction >= 0.05 || leg.article === from.title && leg.cost <= 1 && overlap.shared >= 2))
+  const construction = /\b(?:made (?:of|from)|granules of|constructed (?:of|from))\b/i.test(leg.before)
+  if (!construction && base(from.title).length >= 3 && named(from, base(next.title))) return true
+  if (classification && (!use || leg.isMutual && ordinary)) return true
+  return obviousExample(from, next, leg, construction)
+}
+
+// Article structure and route context supply the main signals. Never use
+// the day's answer, the handpicked route or other players' private guesses.
 export function scoreMove(from, next, leg, views, previous, goal, arrival) {
   const overlap = topicOverlap(from, next)
-  const opening = obvious(from, next)
-  const repeated = !opening && recurringTopic(from, next)
-  const reverse = obvious(next, from)
-  // The lead may link an ordinary concept under a synonym ("in transit").
-  // Treat that as familiar even if a literal search missed the title.
-  const linkedLead = leg.article === next.title && leg.cost &&
-    next.sentences.slice(0, 2).includes(leg.before + leg.label + leg.after)
-  // Mutual links can be asides in both directions. Don't award discovery
-  // bonuses for those, or penalise an already obvious choice twice.
+  const trait = definingTrait(from, leg)
+  const opening = obvious(from, next) || inLead(from, leg) || leg.relation === 'Field'
+  const repeated = !opening && !trait && recurringTopic(from, next)
+  const reverse = obvious(next, from) || inLead(next, leg)
   const regional = region(next)
   const refinement = (leg.article === from.title || leg.article === next.title) && narrower(from, next)
   const generic = broad(next) || regional
-  const passingBothWays = !opening && !repeated && !generic && leg.isMutual && leg.isPassing
-  const classification = (reverse || linkedLead || passingBothWays) && ordinarySubject(next) && ordinarySubject(from)
-  const familiar = refinement || leg.relation === 'Sold as' || leg.relation === 'Class rule' ||
-    overlap.fraction >= 0.10 || overlap.shared >= 25 ||
-    (base(from.title).length >= 3 && named(from, base(next.title))) || classification
+  const counted = leg.relation === 'Count'
+  const use = specificUse(leg)
+  const background = backgroundReference(leg) || leg.relation === 'Namesake'
+  const work = namedWork(next) && leg.article === next.title && !broad(from)
+  const plotDetail = leg.article === next.title && /\b(?:video game|film|novel|comic strip|television series)\b/i.test(next.description)
+    && /\b(?:players?|protagonist|collectibles?|weapons?|opponents?|characters?|plot|steal|steals)\b/i.test(leg.before + leg.after)
+  const familiar = refinement || counted || familiarMove(from, next, leg, overlap, reverse, use)
   const direct = leg.relation && leg.relation !== 'In context'
   const detail = recurringDetail(from, next, leg)
-  const concrete = leg.descriptive || leg.wikiquote || leg.related || leg.wikidata || direct ||
-    leg.isMutual || reverse || (leg.cost && !leg.isPassing) || occupation(from, next, leg) || detail
-  const thin = !concrete && !opening && !repeated && overlap.shared < 2
-  const distinct = !generic && !opening && !repeated && !familiar
-  const pivot = distinct && concrete && previous && overlap.shared > 0 && !topicOverlap(previous, next).shared
-  const progress = distinct && concrete && goal && !obvious(goal, from) && (arrival || closerToGoal(from, next, goal))
-  const breakdown = [['Base', 48]]
+  const compound = /^ (?:indicators?|products?|market|industry|companies)\b/i.test(leg.after) && !leg.isMutual
+  const concrete = !background && !compound && (leg.descriptive || leg.wikiquote || leg.related || leg.wikidata || direct ||
+    use || leg.isMutual || reverse || (leg.cost && !leg.isPassing) || occupation(from, next, leg) || detail || work || plotDetail)
+  const thin = !concrete && !opening && !trait && !repeated && overlap.shared < 2
+  const distinct = concrete && !generic && !trait && !opening && !repeated && !familiar
+  const progress = distinct && goal && !obvious(goal, from) && (arrival || closerToGoal(from, next, goal))
+  const pivot = distinct && previous && overlap.shared > 0 && distanceBonus(overlap) > 0 &&
+    !topicOverlap(previous, next).shared
+  const breakdown = [['Base', 50]]
   const add = (label, value) => breakdown.push([label, value])
-  add(Number.isFinite(views) ? 'Article rarity' : 'Unknown readership', Math.round(pointsFor(views) / 4))
-  if (opening) add('In the opening description', -25)
-  if (repeated) add('Repeated in this article', -16)
-  if (familiar) add('Closely related topics', -12)
-  if (generic) add(regional ? 'Broad geographic region' : 'Everyday term', regional ? -12 : -9)
-  if (refinement && !opening && !repeated) add('More specific form of the same term', -16)
-  if (distinct && concrete) add(detail ? 'Recurring detail in the work' : 'Specific connection', 12)
-  if (progress) add(arrival ? 'Bridge to the goal' : 'Closer to the goal’s topic', 15)
-  else if (pivot) add('Change of subject', 15)
+  if (trait) add('Defining trait', -29)
+  else if (opening) add('In the opening description', -24)
+  else if (repeated) add('Repeated in this article', -14)
+  if (familiar) add('Closely related topics', -6)
+  if (generic) add(regional ? 'Broad geographic region' : 'Everyday term', regional ? -9 : -5)
+  if (refinement && !opening && !repeated) add('More specific form of the same term', -15)
+  if (distinct) {
+    add(detail ? 'Recurring detail in the work' : plotDetail ? 'Detail from the story or game' : use ? 'A specific use' : 'Specific connection', 12)
+    const distance = distanceBonus(overlap)
+    if (distance) add('Different subject matter', distance)
+    const rarity = Math.round((pointsFor(views) - MIN_POINTS) / 15)
+    if (rarity) add(Number.isFinite(views) ? 'Article rarity' : 'Unknown readership', rarity)
+    if (progress) {
+      const shortcut = named(goal, base(next.title)) || topicOverlap(from, goal).fraction >= 0.03 || plotDetail
+      add(arrival ? 'Bridge to the goal' : 'Closer to the goal’s topic', shortcut ? 6 : 15)
+    }
+    if (pivot) add('Change of subject', 7)
+  } else if (concrete && !opening && !trait && !generic && !refinement && !counted && use) {
+    add('A specific use', 12)
+  }
+  if (familiar && !refinement && !opening && !trait && !generic && !counted && concrete && goal &&
+      !obvious(goal, from) && closerToGoal(from, next, goal)) {
+    add('Closer to the goal’s topic', 12)
+  }
 
   const total = breakdown.reduce((sum, [, n]) => sum + n, 0)
-  const limit = thin ? 45 : !concrete ? 59 : MAX_POINTS
+  const limit = background ? 25 : thin ? 35 : !concrete ? 45 : MAX_POINTS
   const points = Math.min(limit, Math.max(MIN_POINTS, total))
   if (points !== total) add(points > total ? 'Minimum score' : 'Limited evidence', points - total)
-  const reason = leg.relation === 'Count' ? 'A number in the description' :
+  const reason = counted ? 'A number in the description' :
     leg.relation === 'Fraction' ? 'A fraction in the definition' :
-    opening ? 'In the opening description' : repeated ? 'Repeated in this article' :
+    trait ? 'A defining trait' : opening ? 'In the opening description' : repeated ? 'Repeated in this article' :
     regional ? 'A geographic connection' : refinement ? 'A more specific term' :
-    thin ? 'A mention in the text' : progress ? (arrival ? 'Bridge to the goal' : 'Closer to the goal’s topic') : pivot ? 'A change of subject' :
-    familiar ? 'Close neighbours' : generic ? 'A familiar idea' : concrete ? 'A distinctive link' : 'A shared topic'
+    background ? 'Background detail' : thin ? 'A mention in the text' :
+    progress ? (arrival ? 'Bridge to the goal' : 'Closer to the goal’s topic') : pivot ? 'A change of subject' :
+    familiar ? 'Close neighbours' : generic ? 'A familiar idea' : use ? 'A specific use' :
+    concrete ? 'A distinctive link' : 'A shared topic'
   return { points, reason, breakdown }
 }

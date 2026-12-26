@@ -1,7 +1,7 @@
 import { el } from './dom.js'
+import { backgroundReference } from './closeness.js'
 import { bestMove, MAX_STOPS, scoreOf } from './game.js'
 import { tierFor } from './points.js'
-import { drawSteps } from './steps-view.js'
 import { examples } from './examples.js'
 import { picks } from './picks.js'
 import { practice } from './practice.js'
@@ -91,28 +91,66 @@ function moveSummary(s) {
     s.breakdown.map(([label, n], i) => label + ' ' + (i && n > 0 ? '+' : '') + n).join(' · ')))
 }
 
-export function recap(game, hash) {
-  const nodes = []
-  const pick = featured(game)
+function tipFor(reason) {
+  switch (reason) {
+    case 'A defining trait':
+      return 'A defining trait is easy to spot. Try a detail that only a fan would remember.'
+    case 'Background detail':
+    case 'A mention in the text':
+      return 'Try a link you can explain in a sentence, like what something is made of or who invented it.'
+    case 'In the opening description':
+      return 'This link is in the opening description. A less familiar detail can earn more.'
+    case 'Repeated in this article':
+      return 'This link comes up often. Try a detail that takes you into a new subject.'
+    case 'A geographic connection':
+      return 'Try a landmark or a neighbourhood for a more specific link.'
+    case 'Close neighbours':
+    case 'A more specific term':
+      return 'These topics are closely related. Try a person or event that connects them to a new subject.'
+    default:
+      return 'For more points, look for a detail that leads into a different subject.'
+  }
+}
+
+// The full route already shows the source for every connection. Here, explain
+// what the score rewarded without repeating the same quotation above it.
+function feedback(game) {
+  if (game.arrival && backgroundReference(game.arrival)) {
+    const params = new URLSearchParams({ from: game.from.title, to: game.to.title, play: '1' })
+    if (game.sprint && !game.isPeaceful) params.set('sprint', '1')
+    return el('p', { class: 'move-tip' }, 'Your saved score stands. That last clue would need a stronger link today. ',
+      el('a', { href: '?' + params }, 'Try this pair again for fun'))
+  }
   const best = bestMove(game)
-  if (best) {
+  if (!best) return el('p', { class: 'move-tip' },
+    'Straight to the goal! For more points, try a detour through a person, place or event.')
+  if (best.points >= 70 && best.reason) {
     const i = game.stops.indexOf(best)
     const from = i ? game.stops[i - 1].title : game.from.title
-    const details = el('ol', { class: 'proof' })
-    drawSteps(details, [from, best.title], [best.leg])
-    nodes.push(el('div', { class: 'highlight' },
-      el('b', {}, 'Your best link · ' + tierFor(best.points).name + ' · ' + best.points),
-      details))
+    return el('div', { class: 'highlight' },
+      el('b', {}, tierFor(best.points).name + ' · ' + best.points + ' points'),
+      el('h3', {}, from + ' → ' + best.title), el('p', {}, best.reason))
   }
+  return el('p', { class: 'move-tip' },
+    el('b', {}, best.title + ' · ' + best.points + ' points'), tipFor(best.reason))
+}
+
+function comparison(yours, friend) {
+  if (yours.length === friend.length && yours.every((t, i) => t === friend[i])) {
+    return el('div', { class: 'compare' }, el('h3', {}, 'You took the same route!'))
+  }
+  const same = friend.slice(1, -1).filter(t => yours.includes(t))
+  return el('div', { class: 'compare' }, el('h3', {}, 'Two ways there'),
+    el('b', {}, 'Your route'), el('p', {}, yours.join(' → ')),
+    el('b', {}, 'Shared route'), el('p', {}, friend.join(' → ')),
+    el('small', {}, same.length ? 'You both found ' + same.join(', ') + '.' : 'No stops in common!'))
+}
+
+export function recap(game, hash) {
+  const nodes = [feedback(game)]
+  const pick = featured(game)
   const friend = friendRoute(hash, game)
-  if (friend) {
-    const yours = line(game)
-    const same = friend.slice(1, -1).filter(t => yours.includes(t))
-    nodes.push(el('div', { class: 'compare' }, el('h3', {}, 'Two ways there'),
-      el('b', {}, 'Your route'), el('p', {}, yours.join(' → ')),
-      el('b', {}, 'Shared route'), el('p', {}, friend.join(' → ')),
-      el('small', {}, same.length ? 'You both found ' + same.join(', ') + '.' : 'No stops in common!')))
-  }
+  if (friend) nodes.push(comparison(line(game), friend))
   if (pick) nodes.push(discovery(pick))
   const extra = !pick || pick.found ? alternative(game) : null
   if (extra) {
