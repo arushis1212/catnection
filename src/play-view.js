@@ -11,6 +11,7 @@ import { drawSteps } from './steps-view.js'
 import { button, clearBoard, say, showMood, ui } from './ui.js'
 
 const SECONDS_PER_STOP = 45
+const READING_MS = 2500
 const HURRY_SECONDS = 10
 const REFUSALS = {
   place: 'Countries, states and big cities are off limits, because they connect to everything. Think smaller!',
@@ -64,7 +65,6 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   let isBusy = false
   let hasStarted = firstGame.isPeaceful
   let hasBegun = isResumed
-  let grace = 0
   const judge = createReferee(wiki)
   const listeners = new AbortController()
   const { signal } = listeners
@@ -222,20 +222,13 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     if (next.stops !== game.stops) missed = false
     game = next
     clearIdeas()
-    clearTimeout(grace)
-    grace = 0
     ui.choices.hidden = true
     ui.choices.replaceChildren()
     const doesCount = onChange(game)
     if (signal.aborted) return
     show(newest)
-    if (game.status === 'playing' && hasStarted) {
-      clock.restart()
-      if (newest && !game.isPeaceful) {
-        clock.pause()
-        grace = setTimeout(() => { grace = 0; clock.resume() }, 2500)
-      }
-    } else clock.pause()
+    if (game.status === 'playing' && hasStarted) clock.restart(newest ? READING_MS : 0)
+    else clock.pause()
     if (game.status === 'won') raiseSun()
     if (doesCount && game.status !== 'playing') onStep(game.status)
   }
@@ -289,8 +282,6 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     event?.preventDefault()
     const text = ui.stop.value.trim()
     if (!text || isBusy || !hasStarted || game.status !== 'playing' || !clock.submit()) return
-    clearTimeout(grace)
-    grace = 0
     ui.choices.hidden = true
     isBusy = true
     hideClue()
@@ -320,7 +311,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
         ui.stop.readOnly = false
         ui.peg.disabled = false
         ui.undo.disabled = !canTakeBack(game)
-        if (game.status === 'playing' && !grace) clock.resume()
+        if (game.status === 'playing') clock.resume()
         focusNext()
       }
     }
@@ -361,5 +352,5 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   ui.undo.addEventListener('click', undo, { signal })
   show()
 
-  return { redraw: () => hang(), stop: () => { clearTimeout(grace); ui.mascot.classList.remove('cheer'); clock.pause(); raiseSun(); listeners.abort() } }
+  return { redraw: () => hang(), stop: () => { ui.mascot.classList.remove('cheer'); clock.pause(); raiseSun(); listeners.abort() } }
 }

@@ -12,13 +12,14 @@ export function createClock({ seconds, onTick, onEnd, now = () => performance.no
 
   const remaining = () => Math.max(0, startedAt === null ? left : left - (now() - startedAt))
   function pause() {
-    left = remaining()
+    // Once the player makes another move the initial reading time is over.
+    left = Math.min(full, remaining())
     startedAt = null
     cancel(timer)
   }
   function tick() {
     if (startedAt === null) return
-    const ms = remaining()
+    const ms = Math.min(full, remaining())
     onTick(ms / full, Math.ceil(ms / 1000))
     if (ms > 0) return
     pause()
@@ -30,20 +31,24 @@ export function createClock({ seconds, onTick, onEnd, now = () => performance.no
     timer = every(tick, TICK_MS)
     tick()
   }
-  function restart() {
+  function restart(readingMs = 0) {
     pause()
-    left = full
+    // Include the grace period in elapsed time. A throttled browser must
+    // not start a new 45-second countdown when a hidden tab wakes up.
+    left = full + readingMs
     resume()
   }
   // A throttled interval may not have delivered its last tick. Take the
   // timestamp before a network lookup so only thinking time counts.
   function submit() {
-    if (startedAt !== null && remaining() === 0) {
-      tick()
-      return false
-    }
+    if (startedAt === null) return false
+    // Take a single timestamp. A second read across the deadline could
+    // otherwise stop a zeroed clock without ever charging the timeout.
     pause()
-    return left > 0
+    if (left > 0) return true
+    onTick(0, 0)
+    onEnd()
+    return false
   }
   return { pause, resume, restart, submit }
 }

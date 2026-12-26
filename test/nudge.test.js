@@ -43,3 +43,28 @@ test('favour short, accessible terms and mask the whole phrase, including plural
   assert.match(hint.clue, /b•••• r••••/)
   assert.doesNotMatch(hint.clue, /bread|roll/i)
 })
+
+test('keep the destination out of clue text and avoid redirects to earlier stops', () => {
+  assert.equal(nudge([ingredient], ['Bread', 'Pastry']), null)
+  for (const [target, used] of [['Myths', 'Myth'], ['Viking', 'Vikings'], ['Sound wave', 'Sound'], ['Milk protein', 'Milk']]) {
+    const link = { ...ingredient, target, label: target.toLowerCase() }
+    assert.equal(nudge([link], ['Start', used, 'Goal']), null)
+    assert.equal(nudge([link, ingredient], ['Start', used, 'Goal']).title, 'Butter')
+  }
+})
+
+test('prefer a whole sentence to a fragment, long passage or violent example', () => {
+  for (const override of [
+    { before: '…a pastry chef working with ' }, { after: ' inside the…' },
+    { after: ' before brushing the' }, { after: ' ' + 'very '.repeat(40) + 'well.' },
+    { before: 'A history of weapons made from ' },
+  ]) assert.equal(nudge([{ ...ingredient, ...override }], []), null)
+  const link = { ...ingredient, after: ' before the baker folds the dough.'.repeat(4) }
+  const hint = nudge([link], [])
+  assert.equal(hint.clue, link.before + 'b•••••' + link.after)
+})
+
+test('skip subjectless fragments and ambiguous labels with competing senses', () => {
+  assert.equal(nudge([{ ...ingredient, before: 'is a type of pastry baked with ' }], []), null)
+  assert.equal(nudge([ingredient, { ...ingredient, target: 'Butter (film)' }], []), null)
+})

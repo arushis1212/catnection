@@ -63,12 +63,21 @@ export function attachSuggestions(input, list, { signal, lookup, context, played
     input.removeAttribute('aria-activedescendant')
   }
   function choose(value) {
+    if (signal.aborted || list.hidden || input.readOnly) return
     input.value = value
     clear()
     input.focus({ preventScroll: true })
   }
-  function refresh() {
+  function holdOption(event) {
+    if (event.button !== 0) return
+    // A Wikimedia reply can land between touching a suggestion and the
+    // browser firing click. Keep the chosen row still and the keyboard open.
+    version++
+    event.preventDefault()
+  }
+  function refresh(event) {
     clear()
+    if (event.isComposing) return
     const text = input.value.trim()
     if (text.length < 2) return
     const request = version
@@ -78,7 +87,7 @@ export function attachSuggestions(input, list, { signal, lookup, context, played
       if (names.length === 1 && names[0] === text) names.pop()
       list.replaceChildren(...names.map((title, i) => el('button', {
         id: 'idea-' + i, type: 'button', role: 'option', tabindex: '-1', 'aria-selected': 'false',
-        onmousedown: event => event.preventDefault(), onclick: () => choose(title),
+        onpointerdown: holdOption, onmousedown: holdOption, onclick: () => choose(title),
       }, title)))
       list.hidden = !names.length
       input.setAttribute('aria-expanded', String(!!names.length))
@@ -89,9 +98,15 @@ export function attachSuggestions(input, list, { signal, lookup, context, played
     }, 160)
   }
   input.addEventListener('input', refresh, { signal })
+  input.addEventListener('compositionstart', clear, { signal })
+  input.addEventListener('compositionend', refresh, { signal })
   input.addEventListener('keydown', event => {
-    if (event.isComposing || list.hidden) return
-    if (event.key === 'Escape') return clear()
+    if (event.isComposing) return
+    if (event.key === 'Escape') {
+      if (!list.hidden) event.preventDefault()
+      return clear()
+    }
+    if (list.hidden) return
     if (event.key === 'Enter' && active >= 0) {
       event.preventDefault()
       return choose(list.children[active].textContent)

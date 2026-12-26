@@ -4,6 +4,55 @@ import { createClock } from '../src/clock.js'
 import { shareText, createGame, inPeace } from '../src/game.js'
 import { compareLink } from '../src/recap.js'
 
+test('reading time is bounded even if the tab was suspended right after a move', () => {
+  let time = 0, tick, ended = 0
+  const clock = createClock({
+    seconds: 45, now: () => time, every: fn => { tick = fn }, cancel() {},
+    onTick: (fraction, seconds) => {
+      assert.ok(fraction <= 1)
+      assert.equal(seconds, Math.min(45, Math.max(0, Math.ceil((47500 - time) / 1000))))
+    },
+    onEnd: () => ended++,
+  })
+  clock.restart(2500)
+  for (time of [1000, 2500, 3500, 47499]) tick()
+  time = 60000
+  assert.equal(clock.submit(), false)
+  tick()
+  assert.equal(ended, 1)
+})
+
+test('a quick guess ends reading time and pauses the clock throughout a slow lookup', () => {
+  let time = 0, tick, seconds
+  const clock = createClock({
+    seconds: 45, now: () => time, every: fn => { tick = fn }, cancel() {},
+    onTick: (_, value) => { seconds = value }, onEnd: () => assert.fail('Unexpected timeout'),
+  })
+  clock.restart(2500)
+  time = 300
+  assert.ok(clock.submit())
+  time += 90000
+  tick()
+  clock.resume()
+  assert.equal(seconds, 45)
+  time += 1000
+  tick()
+  assert.equal(seconds, 44)
+})
+
+test('submitting at the buzzer takes just one timestamp', () => {
+  let time = 0, ended = 0
+  const clock = createClock({
+    seconds: 45, now: () => time++, every() {}, cancel() {}, onTick() {}, onEnd: () => ended++,
+  })
+  clock.restart()
+  time = 44999
+  assert.equal(clock.submit(), true)
+  assert.equal(time, 45000)
+  clock.resume()
+  assert.equal(ended, 1)
+})
+
 test('a late click triggers timeout exactly once even if the browser delayed the tick', () => {
   let now = 0, ended = 0, tick
   const clock = createClock({
