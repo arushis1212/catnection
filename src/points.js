@@ -175,9 +175,15 @@ function exactMention(source, subject, leg) {
   // A parenthetical aside may negate a different example. Keep negations
   // around the matched word itself, including when it is inside brackets.
   const prose = part => (part ?? '').replace(/\([^()]*\)/g, '')
-  const line = prose(leg.before) + label + prose(leg.after)
+  const start = prose(leg.before) + label
+  const end = prose(leg.after)
+  const line = start + end
+  // A list in a later clause ("a bear, with pictures of ...") doesn't
+  // turn the subject itself into a list item. Still check the full quote
+  // for negation, and keep lists such as "a bear, a fox, a hare, ...".
+  const clause = start + end.split(/, (?:with|which|where|whose)\b/i, 1)[0]
   return line.length >= 25 && !/\b(?:not|never|without|unrelated|unlike|rather than)\b/i.test(line) &&
-    !/^-free\b/.test(leg.after) && line.split(', ').length < 6
+    !/^-free\b/.test(leg.after) && clause.split(', ').length < 6
 }
 
 function sharedDetails(from, next, leg) {
@@ -266,14 +272,17 @@ export function scoreMove(from, next, leg, views, previous, goal, arrival) {
   if (generic) add(regional ? 'Broad geographic region' : 'Everyday term', regional ? -9 : -5)
   if (refinement && !opening && !repeated) add('More specific form of the same term', -15)
   if (distinct) {
-    add(detail ? 'Recurring detail in the work' : plotDetail ? 'Detail from the story or game' : use ? 'A specific use' :
-      context ? 'Shared details in the quote' : 'Specific connection', 12)
+    const evidence = design ? 'A design based on the subject' : detail ? 'Recurring detail in the work' :
+      plotDetail ? 'Detail from the story or game' : use ? 'A specific use' :
+      context ? 'Shared details in the quote' : 'Specific connection'
+    add(evidence, 12)
     const distance = distanceBonus(overlap)
     if (distance) add('Different subject matter', distance)
     const rarity = Math.round((pointsFor(views) - MIN_POINTS) / 15)
     if (rarity) add(Number.isFinite(views) ? 'Article rarity' : 'Unknown readership', rarity)
     if (progress) {
-      const shortcut = named(goal, base(next.title)) || topicOverlap(from, goal).fraction >= 0.03 || plotDetail
+      // Named designs already give away one side of the bridge.
+      const shortcut = design || named(goal, base(next.title)) || topicOverlap(from, goal).fraction >= 0.03 || plotDetail
       add(arrival ? 'Bridge to the goal' : 'Closer to the goal’s topic', shortcut ? 6 : 15)
     }
     if (pivot) add('Change of subject', 7)

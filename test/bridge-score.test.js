@@ -58,7 +58,15 @@ test('a named design can beat a film with exactly the goal’s title', () => {
   const design = { article: product.title, before: 'Each biscuit is in the shape of a ', label: 'panda', after: '.' }
   const finish = { article: product.title, before: 'The centres are filled with ', label: 'chocolate', after: '.' }
   const specific = scoreMove(animal, product, design, 75, null, target, finish)
-  assert.ok(specific.points >= 70)
+  assert.ok(specific.points >= 70 && specific.points < 90, 'the name itself still supplies a clue')
+  assert.ok(specific.breakdown.some(([label]) => label === 'A design based on the subject'))
+  const described = { ...design, after: ', with pictures of it running, jumping, dancing, reading, or sleeping.' }
+  const list = { ...design, after: ', an owl, a rabbit, a dog, a horse, or a mouse.' }
+  const negated = { ...described, before: 'The biscuit is not shaped like a ' }
+  const score = leg => scoreMove(animal, product, leg, 75, null, target, finish).points
+  assert.equal(score(described), specific.points)
+  assert.ok(score(list) < 60)
+  assert.ok(score(negated) < 60)
   const wordOnly = scoreMove(animal, product, { ...design, before: 'The word is ' }, 75, null, target, finish)
   assert.ok(wordOnly.points < 60)
   const film = page('Film', [])
