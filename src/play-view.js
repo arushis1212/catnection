@@ -1,4 +1,5 @@
 import { attachSuggestions } from './suggestions.js'
+import { canNudge, nudge } from './nudge.js'
 import { compareLink, recap } from './recap.js'
 import { NO_CLOCK, createClock } from './clock.js'
 import { el } from './dom.js'
@@ -85,6 +86,42 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
   const titles = () => [game.from.title, ...game.stops.map((s) => s.title), game.to.title]
   const here = () => game.stops.at(-1)?.title ?? game.from.title
 
+  // The clue uses the same page already loaded for spelling and judging.
+  // Opening it never edits the guess, resets the clock or changes the score.
+  let missed = false
+  const clue = el('div', { id: 'nudge', role: 'status', hidden: true })
+  const help = button('Stuck?', () => {
+    if (!clue.hidden) return hideClue()
+    const hint = nudge(judge.linksFor(here()), titles())
+    if (!hint || isBusy) return
+    const href = 'https://en.wikipedia.org/wiki/' + encodeURIComponent(here().replace(/ /g, '_'))
+    clue.replaceChildren(el('small', {}, 'Fill in the blank from ',
+      el('a', { href, target: '_blank', rel: 'noopener' }, here())), el('p', {}, hint.clue))
+    clue.hidden = false
+    help.textContent = 'Hide clue'
+    help.setAttribute('aria-expanded', 'true')
+  })
+  help.setAttribute('aria-controls', clue.id)
+  ui.tools.prepend(help)
+  ui.tools.after(clue)
+  signal.addEventListener('abort', () => { help.remove(); clue.remove() }, { once: true })
+
+  function hideClue() {
+    clue.hidden = true
+    help.textContent = 'Stuck?'
+    help.setAttribute('aria-expanded', 'false')
+  }
+
+  function showTools() {
+    const playing = game.status === 'playing' && hasStarted
+    help.hidden = !playing || !canNudge(game, missed) || !nudge(judge.linksFor(here()), titles())
+    ui.tools.hidden = !playing || !(game.stops.length || game.isPeaceful || !help.hidden)
+  }
+
+  function prepare() {
+    judge.prepare(here()).then(() => { if (!signal.aborted) showTools() })
+  }
+
   function hang(newest = -1) {
     const gap = game.status === 'playing' ? [{ title: 'Your next stop', kind: isBusy ? 'empty busy' : 'empty' }] : []
     const cards = [{ ...game.from, kind: 'end' }, ...game.stops, ...gap, { ...game.to, kind: 'end' }]
@@ -105,7 +142,8 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     ui.sprint.textContent = game.sprint ? 'Play without a photo limit' : 'Try the five-photo sprint'
     ui.guess.hidden = isOver || !hasStarted
     ui.clock.hidden = isOver || !hasStarted || game.isPeaceful
-    ui.tools.hidden = isOver || !hasStarted || !(game.stops.length || game.isPeaceful)
+    hideClue()
+    showTools()
     ui.undo.hidden = !game.stops.length
     ui.undo.disabled = !canTakeBack(game)
     const legs = [...game.stops.map((s) => s.leg), ...(game.arrival ? [game.arrival] : [])]
@@ -164,7 +202,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     if (signal.aborted) return
     hasBegun = true
     hasStarted = true
-    judge.prepare(here())
+    prepare()
     say('')
     show()
     clock.restart()
@@ -181,6 +219,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
 
   /** Saves before drawing, because the ending shows the updated streak. */
   function update(next, newest) {
+    if (next.stops !== game.stops) missed = false
     game = next
     clearIdeas()
     clearTimeout(grace)
@@ -227,6 +266,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
       return say(`Did you mean ${call.title}? Press Peg it again if so.`)
     }
     if (call.kind === 'miss') {
+      missed = true
       say(`I couldn’t find a Wikipedia connection between ${call.here} and ${call.title}. ${costOfMiss(game)}`, !game.isPeaceful)
       return update(addMiss(game))
     }
@@ -252,6 +292,8 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     grace = 0
     ui.choices.hidden = true
     isBusy = true
+    hideClue()
+    help.disabled = true
     clearIdeas()
     ui.stop.readOnly = true
     ui.peg.disabled = true
@@ -273,6 +315,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
       say(error.message, true)
     } finally {
       if (!signal.aborted) {
+        help.disabled = false
         ui.stop.readOnly = false
         ui.peg.disabled = false
         ui.undo.disabled = !canTakeBack(game)
@@ -313,7 +356,7 @@ export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isRe
     signal, lookup: wiki.suggest, context: () => judge.linksFor(here()),
     played: () => [game.from.title, ...game.stops.map(s => s.title)],
   })
-  if (game.isPeaceful && game.status === 'playing') judge.prepare(here())
+  if (game.isPeaceful && game.status === 'playing') prepare()
   ui.undo.addEventListener('click', undo, { signal })
   show()
 

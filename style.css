@@ -111,6 +111,10 @@ input:focus { outline: 4px solid var(--butter); outline-offset: 0; }
 #say { margin-top: 14px; }
 #say:empty { margin: 0; }
 #say.bad { color: #a02738; }
+#nudge { margin-top: 6px; padding: 10px 16px 12px; background: #ffedb6; border-radius: 14px 18px 16px 21px; overflow-wrap: anywhere; }
+#nudge small { color: var(--soft); }
+#nudge p { margin-top: 3px; line-height: 1.35; }
+#tools button[aria-controls="nudge"] { color: #983b45; font-weight: bold; }
 #done { text-align: center; }
 #done > h2:first-child { margin-top: 18px; }
 #done:focus { outline: none; }

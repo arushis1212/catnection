@@ -15,6 +15,7 @@ Surprising connections, a standout move and a short route can all boost your sco
 - Each stop earns 10–100 points. Obvious links and shared topics lower the score, while unexpected bridges can earn more. Article popularity contributes up to 25 points. A win combines 70% of the average with 30% of the best move, plus five points for up to five photos (capped at 100). A direct win earns 10. Countries, states, big cities and dates don't count.
 - You get three kittens and 45 seconds per photo. Only the optional sprint limits you to five photos. A wrong guess sends a kitten to sleep.
 - Or play in peace, with no timer, no photo limit and no way to lose. You can also carry on in peace after losing.
+- Outside sprint mode, “Stuck?” can give a clue from the current article after a miss or three stops. The clue leaves the clock, lives and score alone.
 
 ## Scoring and suggestions
 
@@ -27,6 +28,7 @@ There is nothing to install or build.
 - `npm start`, then open http://localhost:4173
 - `npm test` runs the offline tests.
 - `node scripts/replay.mjs` checks the sample games against live Wikimedia data. Add route numbers to check a subset, e.g. `node scripts/replay.mjs 3 17`. Each JSON line reports one move, continuing from the intended title even if a previous move failed. In `scripts/routes.json`, K means keep, P means review the explanation, A means recover a missed link, R means reject the original evidence and C means check which meaning was intended. Review replacement evidence by hand. The examples used for post-game reveals never enter the referee.
+- `node scripts/playtest.mjs` plays complete example routes through the actual game state. Add one-based route IDs to run a subset. It checks the route as well as the win, counts spent lives and distinguishes running out of planned guesses from a loss. It makes rate-limited live requests without simulating typing time. Use `--plans path/to/plans.json` for custom routes with retries and explicit choices. See the top of the script for the format.
 
 Everything pushed to `main` goes live on Vercel by itself. Uploading the files to Vercel by hand also works, but leaves out its visitor counter.
 
