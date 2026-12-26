@@ -1,3 +1,4 @@
+import { compareLink, recap } from './recap.js'
 import { NO_CLOCK, createClock } from './clock.js'
 import { el } from './dom.js'
 import { MAX_LIVES, MAX_STOPS, addMiss, addStop, arrive, canTakeBack, degreesText, scoreOf, shareText, takeBack } from './game.js'
@@ -16,14 +17,16 @@ const REFUSALS = {
   topic: 'That’s a bit too broad. Try something more specific.',
   sad: 'Let’s keep this one cheerful. Try something else.',
   weak: 'You need a closer connection to finish. Try another stop. Your kittens are safe.',
+  uncertain: 'That evidence is unclear. Try another link. Your kittens are safe.',
   ambiguous: 'I couldn’t tell which meaning fits. Try a more specific name. Your kittens are safe.',
 }
 
 const photos = (n) => `${n} ${n === 1 ? 'photo' : 'photos'}`
 
 /** What is left in a timed game, or how far a peaceful one has come. */
-function progress(label, { isPeaceful, stops }) {
-  if (!isPeaceful) return `${label}. ${photos(MAX_STOPS - stops.length)} left.`
+function progress(label, { isPeaceful, stops, sprint }) {
+  if (sprint && !isPeaceful) return `${label} · Sprint · ${photos(MAX_STOPS - stops.length)} left`
+  if (!isPeaceful && !stops.length) return label
   return stops.length ? `${label}. ${photos(stops.length)} and counting.` : `${label}. No timer, no rush.`
 }
 
@@ -37,6 +40,8 @@ export function layTable(label, isPeaceful = false) {
   drawLives(ui.lives, MAX_LIVES, MAX_LIVES)
   showMood('awake')
   ui.tag.textContent = progress(label, { isPeaceful, stops: [] })
+  ui.welcome.textContent = 'Ready?'
+  ui.sprint.disabled = true
   ui.start.disabled = true
   ui.peace.disabled = true
   ui.ready.hidden = isPeaceful
@@ -50,12 +55,13 @@ export function layTable(label, isPeaceful = false) {
  * and "shared", an onPeace hook that carries the line on in peace mode, and what to
  * offer when it is over. A peaceful game has no clock, so it needs no Start either.
  */
-export function playGame(wiki, firstGame, { label, url, isResumed = false, onChange, onStep, onPeace, endNote, onAnswer, onNext }) {
+export function playGame(wiki, firstGame, { label, url, welcome = "Ready?", isResumed = false, onChange, onStep, onPeace, endNote, onAnswer, onNext }) {
   let game = firstGame
   let isBusy = false
   let hasStarted = firstGame.isPeaceful
   let hasBegun = isResumed
   let typing = 0
+  let grace = 0
   const judge = createReferee(wiki)
   const listeners = new AbortController()
   const { signal } = listeners
@@ -91,13 +97,16 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
     ui.tag.textContent = isOver ? label : progress(label, game)
     ui.ask.textContent = `What’s connected to ${here()}?`
     ui.ready.hidden = isOver || hasStarted
+    ui.welcome.textContent = hasBegun ? (game.sprint ? 'Resume your sprint' : 'Ready to continue?') : welcome
+    ui.sprint.hidden = hasBegun
+    ui.start.textContent = hasBegun ? 'Continue' : 'Start'
     ui.guess.hidden = isOver || !hasStarted
     ui.clock.hidden = isOver || !hasStarted || game.isPeaceful
     ui.tools.hidden = isOver || !hasStarted || !(game.stops.length || game.isPeaceful)
     ui.undo.hidden = !game.stops.length
     ui.undo.disabled = !canTakeBack(game)
     const legs = [...game.stops.map((s) => s.leg), ...(game.arrival ? [game.arrival] : [])]
-    drawSteps(ui.steps, titles(), legs, { isNewestFirst: game.isPeaceful && !isOver })
+    drawSteps(ui.steps, titles(), legs, { isNewestFirst: !isOver })
     if (isOver) showEnding()
   }
 
@@ -108,13 +117,19 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
       : [el('h2', {}, game.lives ? 'You ran out of photos' : 'All your kittens fell asleep'),
         el('p', {}, 'You can still get there in peace: no timer, no photo limit and no way to lose.')]
     const rescue = hasWon ? [] : [button('Keep going', () => onPeace(game), true)]
-    ui.done.replaceChildren(...headline, el('p', {}, endNote(game)), el('div', { class: 'row small' },
-      ...rescue, button('Share', share, hasWon), button('Show other routes', onAnswer), button('Play a random one', onNext)))
+    const comparison = hasWon && compareLink(game, location.origin + location.pathname)
+    ui.done.replaceChildren(...headline, el('div', {}, endNote(game)), el('div', { class: 'row small' },
+      ...rescue, button('Share score', () => share(), hasWon),
+      ...(comparison ? [button('Share my route', () => share(comparison))] : [])),
+      ...(hasWon ? recap(game, location.hash) : []),
+      el('div', { class: 'row small' }, button('Show other routes', onAnswer), button('Play a random one', onNext)))
     ui.done.hidden = false
   }
 
-  async function share() {
-    const text = shareText(game, label, url)
+  async function share(comparison) {
+    const text = comparison
+      ? `I connected ${game.from.title} to ${game.to.title}. Play first, then compare our routes!\n${comparison}`
+      : shareText(game, label, url)
     try {
       const hasShareSheet = navigator.share && matchMedia('(pointer: coarse)').matches
       if (hasShareSheet) await navigator.share({ text })
@@ -162,15 +177,35 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
   /** Saves before drawing, because the ending shows the updated streak. */
   function update(next, newest) {
     game = next
+    clearTimeout(grace)
+    grace = 0
+    ui.choices.hidden = true
+    ui.choices.replaceChildren()
     const doesCount = onChange(game)
     show(newest)
-    if (game.status === 'playing' && hasStarted) clock.restart()
-    else clock.pause()
+    if (game.status === 'playing' && hasStarted) {
+      clock.restart()
+      if (newest && !game.isPeaceful) {
+        clock.pause()
+        grace = setTimeout(() => { grace = 0; clock.resume() }, 2500)
+      }
+    } else clock.pause()
     if (game.status === 'won') raiseSun()
     if (doesCount && game.status !== 'playing') onStep(game.status)
   }
 
   function apply(call) {
+    if (call.kind === 'choose') {
+      hang()
+      say('Which one did you mean?')
+      ui.choices.replaceChildren(...call.choices.map(option => button(
+        [option.title, option.description].filter(Boolean).join(' · '), () => {
+          ui.stop.value = option.title
+          guess(null, true)
+        })))
+      ui.choices.hidden = false
+      return
+    }
     if (call.kind === 'repeat') {
       hang()
       return say(`${call.title} is already on the line.`)
@@ -193,14 +228,22 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
       return update(arrive(game, call.arrival))
     }
     const { title, points } = call.stop
-    say(call.arrival ? `${title} connects to ${game.to.title}. You made it!` : `${tierFor(points).name}: ${title} is worth ${points}.`)
+    say(call.arrival ? `${title} connects to ${game.to.title}. You made it!` :
+      `${tierFor(points).name} · ${title} +${points} · ${call.stop.reason}`)
+    if (points >= 70) {
+      ui.mascot.classList.remove('cheer')
+      requestAnimationFrame(() => { if (!signal.aborted) ui.mascot.classList.add('cheer') })
+    }
     update(addStop(game, call.stop, call.arrival), game.stops.length + 1)
   }
 
-  async function guess(event) {
-    event.preventDefault()
+  async function guess(event, confirmed = false) {
+    event?.preventDefault()
     const text = ui.stop.value.trim()
     if (!text || isBusy || game.status !== 'playing') return
+    clearTimeout(grace)
+    grace = 0
+    ui.choices.hidden = true
     isBusy = true
     clock.pause()
     ui.peg.disabled = true
@@ -208,7 +251,7 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
     say('Asking Wikipedia…')
     hang()
     try {
-      const call = await judge(game, text)
+      const call = await judge(game, text, { confirmed })
       if (signal.aborted) return
       isBusy = false
       apply(call)
@@ -224,13 +267,14 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
       if (!signal.aborted) {
         ui.peg.disabled = false
         ui.undo.disabled = !canTakeBack(game)
-        if (game.status === 'playing') clock.resume()
+        if (game.status === 'playing' && !grace) clock.resume()
         focusNext()
       }
     }
   }
 
   function offerIdeas() {
+    ui.choices.hidden = true
     clearTimeout(typing)
     const text = ui.stop.value.trim()
     if (text.length < 2) return
@@ -255,6 +299,11 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
   clearBoard()
   ui.stop.value = ''
   ui.peg.disabled = false
+  ui.sprint.disabled = false
+  ui.sprint.addEventListener('click', () => {
+    game = { ...game, sprint: true }
+    begin()
+  }, { signal })
   ui.start.disabled = false
   ui.peace.disabled = false
   ui.peek.hidden = !game.isPeaceful
@@ -268,5 +317,5 @@ export function playGame(wiki, firstGame, { label, url, isResumed = false, onCha
   ui.undo.addEventListener('click', undo, { signal })
   show()
 
-  return { redraw: () => hang(), stop: () => { clearTimeout(typing); clock.pause(); raiseSun(); listeners.abort() } }
+  return { redraw: () => hang(), stop: () => { clearTimeout(grace); clearTimeout(typing); ui.mascot.classList.remove('cheer'); clock.pause(); raiseSun(); listeners.abort() } }
 }

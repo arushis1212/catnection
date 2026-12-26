@@ -18,7 +18,7 @@ export const inPeace = (game) => ({ ...game, isPeaceful: true, lives: MAX_LIVES,
 /** Adds an accepted stop. `arrival` is the sentence tying it to the destination, if any. */
 export function addStop(game, stop, arrival = null) {
   const stops = [...game.stops, stop]
-  const isFull = !game.isPeaceful && stops.length >= MAX_STOPS
+  const isFull = game.sprint && !game.isPeaceful && stops.length >= MAX_STOPS
   const status = arrival ? 'won' : isFull ? 'lost' : 'playing'
   return { ...game, stops, arrival, status }
 }
@@ -38,10 +38,17 @@ export function takeBack(game) {
   return { ...game, stops: game.stops.slice(0, -1), lives: game.isPeaceful ? game.lives : game.lives - 1 }
 }
 
+export const bestMove = game => game.stops.reduce((best, s) =>
+  !best || s.points > best.points ? s : best, null)
+
 export function scoreOf({ status, stops }) {
   if (status !== 'won') return 0
   if (!stops.length) return DIRECT_SCORE
-  return Math.round(stops.reduce((sum, s) => sum + s.points, 0) / stops.length)
+  const average = stops.reduce((sum, s) => sum + s.points, 0) / stops.length
+  // Keep saved results scored under the previous rules intact.
+  if (!stops.every(s => s.reason)) return Math.round(average)
+  const bonus = stops.length <= MAX_STOPS ? 5 : 0
+  return Math.min(100, Math.round(0.7 * average + 0.3 * bestMove({ stops }).points + bonus))
 }
 
 export const degreesText = (n) => `${n} ${n === 1 ? 'degree' : 'degrees'}`
@@ -50,7 +57,7 @@ export function shareText(game, label, url) {
   const squares = game.stops.map((s) => tierFor(s.points).square).join('')
   const result = game.status === 'won'
     ? `${scoreOf(game)} points in ${degreesText(game.stops.length + 1)}`
-    : 'Bored all my kittens to sleep'
+    : game.lives ? 'Out of photos' : 'All my kittens fell asleep'
   const kittens = game.isPeaceful ? '' : '🐱'.repeat(game.lives)
   return [`Catnection ${label}`.trim(), `${game.from.title} → ${game.to.title}`, `${squares} ${kittens}`.trim(), result, url].join('\n')
 }

@@ -1,0 +1,22 @@
+[
+  {"start": "Bubble wrap", "goal": "Genghis Khan", "steps": ["Plastic", "Natural environment", "Horse", "Mongolian horse", "Genghis Khan"], "expected": "KPRKP"},
+  {"start": "Capybara", "goal": "NASA", "steps": ["Mammal", "Monkey", "Chimpanzee", "Ham (chimpanzee)", "Outer space", "NASA"], "expected": "KKKKKK"},
+  {"start": "Octopus", "goal": "Hip-hop", "steps": ["8", "Eighth note"], "expected": "KA"},
+  {"start": "Frida Kahlo", "goal": "Nintendo", "steps": ["Painting", "Pixel art", "Video game", "Nintendo"], "expected": "KKKK"},
+  {"start": "SpongeBob SquarePants", "goal": "Isaac Newton", "steps": ["Water", "Physics", "Isaac Newton"], "expected": "PPP"},
+  {"start": "Flamingo", "goal": "Wi-Fi", "steps": ["Saline water", "Water", "Physics", "Internet", "Wi-Fi"], "expected": "KKPRK"},
+  {"start": "Crocs", "goal": "Napoleon", "steps": ["Shoe", "Walking", "Equestrianism", "French invasion of Russia", "Napoleon"], "expected": "KPRRK"},
+  {"start": "Croissant", "goal": "Bruce Lee", "steps": ["Bakery", "Beef bun", "Chinatown", "Chinatown, San Francisco", "Bruce Lee"], "expected": "PKKKP"},
+  {"start": "Marie Curie", "goal": "Pizza", "steps": ["Chemistry", "Baking", "Dough", "Pizza"], "expected": "KPKK"},
+  {"start": "IKEA", "goal": "Wolfgang Amadeus Mozart", "steps": ["Furniture", "Piano", "Wolfgang Amadeus Mozart"], "expected": "KRK"},
+  {"start": "Karaoke", "goal": "Titanic", "steps": ["Singing", "Entertainment", "Film", "Titanic (1997 film)", "Titanic"], "expected": "KPKKP"},
+  {"start": "Garfield", "goal": "Penicillin", "steps": ["Television show", "Lessons in Chemistry (miniseries)", "Lessons in Chemistry (novel)", "Chemistry", "Medicine"], "expected": "KPKPP"},
+  {"start": "Taylor Swift", "goal": "Black hole", "steps": ["Sound", "Physics", "Space", "Black hole"], "expected": "PKKK"},
+  {"start": "Dinosaur", "goal": "Lipstick", "steps": ["Whale", "Cosmetics", "Lipstick"], "expected": "KRK"},
+  {"start": "Rihanna", "goal": "Penguin", "steps": ["Singing", "Sound", "Physics", "Water", "Penguin"], "expected": "KKKPK"},
+  {"start": "Rihanna", "goal": "Penguin", "steps": ["Fenty (fashion house)", "Clothing", "Bag", "Money bag", "Pouch (marsupial)"], "expected": "KKPKR"},
+  {"start": "Shrek", "goal": "Roman Empire", "steps": ["Ogre", "Fairy tale", "Myth", "Venus", "Goddess", "Priest", "Pope", "Roman Empire"], "expected": "KKKCCKKK"},
+  {"start": "Croissant", "goal": "Bruce Lee", "steps": ["French cuisine", "French onion soup", "Hors d'oeuvre", "Party", "Dance", "Action (philosophy)", "Cinema of China", "Action film", "Bruce Lee"], "expected": "KPKKKRRKK"},
+  {"start": "Stonehenge", "goal": "Nachos", "steps": ["Rock (geology)", "Mortar and pestle", "Guacamole", "Nachos"], "expected": "KKKK"},
+  {"start": "Lego", "goal": "Joan of Arc", "steps": ["Game", "Cutting board", "Knife", "Vegetable", "Food", "Food and Drug Administration", "Government", "President of the United States", "Country", "French Revolution", "Joan of Arc"], "expected": "KRKKKKPKPPK"}
+]

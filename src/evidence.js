@@ -70,7 +70,7 @@ export function quantity(current, page) {
   const count = new RegExp(`\\b(?:${forms.map(escapePattern).join('|')})(?=[ -][a-z]{3,}\\b)`, 'i')
   for (const sentence of current.sentences.slice(0, 5)) {
     const match = count.exec(sentence)
-    if (match) return { article: current.title, ...quote(sentence, match) }
+    if (match) return { article: current.title, ...quote(sentence, match), relation: 'Count' }
   }
   return null
 }

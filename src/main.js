@@ -5,7 +5,7 @@ import { createGame, lineOf, scoreOf } from './game.js'
 import { alignPosts, drawLine, letMousePull } from './line-view.js'
 import { layTable, playGame } from './play-view.js'
 import { showRoutes } from './routes-view.js'
-import { currentStreak, keepGoing, loadDaily, loadPeaceful, loadStats, recordWin, saveDaily, savePeaceful } from './store.js'
+import { currentStreak, keepGoing, loadDaily, loadPeaceful, loadStats, recentWins, recordWin, saveDaily, savePeaceful } from './store.js'
 import { button, clearLives, clearBoard, markTab, say, ui } from './ui.js'
 import { count, startCounting } from './visits.js'
 import { createWiki } from './wiki.js'
@@ -70,8 +70,26 @@ async function resolvePair(wiki, from, to) {
 /** Carries a line on in peace mode, where it can grow until it connects. */
 function playInPeace(game, tab) {
   keepGoing(game)
-  go(addressFor(game.from.title, game.to.title, 'peace'), { tab })
+  const comparison = location.hash.startsWith('#route=') ? location.hash : ''
+  go(addressFor(game.from.title, game.to.title, 'peace') + comparison, { tab })
   ui.stop.focus({ preventScroll: true })
+}
+
+function dailyRecord(day, ended) {
+  const stats = loadStats()
+  const streak = ended.status === 'won' ? currentStreak(stats, day) : 0
+  const record = streak ? `${streak}-day streak · Best score ${stats.best}` : 'Daily scores'
+  const wins = recentWins(day)
+  if (!wins.length) return 'New pair at midnight.'
+  const scores = Array.from({ length: 7 }, (_, i) => {
+    const score = wins.find(win => win.day === day - 6 + i)?.score
+    const date = new Date()
+    date.setDate(date.getDate() - (dayNumber(date) - day) - 6 + i)
+    const weekday = date.toLocaleDateString('en', { weekday: 'short' })
+    return el('span', {}, i === 6 ? 'Today' : weekday, el('b', { class: score ? 'won' : '' }, score ?? '–'))
+  })
+  return el('div', {}, record, el('div', { class: 'week', 'aria-label': 'Last seven daily scores' }, ...scores),
+    el('small', {}, 'New pair at midnight.'))
 }
 
 function openDaily() {
@@ -83,6 +101,7 @@ function openDaily() {
     view = playGame(wiki, game, {
       label,
       url: HOME,
+      welcome: currentStreak(loadStats(), day) ? `Your ${currentStreak(loadStats(), day)}-day streak` : 'Today’s challenge',
       isResumed,
       onStep: (step) => count(`/daily/${step}`),
       onChange: (next) => {
@@ -90,12 +109,7 @@ function openDaily() {
         if (isSaved && next.status === 'won') recordWin(day, scoreOf(next))
         return isSaved
       },
-      endNote: (ended) => {
-        const stats = loadStats()
-        const streak = ended.status === 'won' ? currentStreak(stats, day) : 0
-        const record = streak ? `Streak: ${streak}. Best score: ${stats.best}. ` : ''
-        return `${record}New pair at midnight.`
-      },
+      endNote: ended => dailyRecord(day, ended),
       onPeace: (line) => playInPeace(line, 'daily'),
       onAnswer: () => go(addressFor(from, to)),
       onNext: () => openRandom(),

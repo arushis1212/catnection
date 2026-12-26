@@ -1,0 +1,185 @@
+import { topicOverlap } from './evidence.js'
+import { escapePattern, quote } from './wikitext.js'
+
+const fractions = ['half', 'third', 'quarter|fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth',
+  'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth']
+const base = title => title.replace(/ \([^()]+\)$/, '').toLowerCase()
+const passage = proof => proof.before + proof.label + proof.after
+
+/** A denominator is part of the definition. An edition number or an
+ * incidental statistic elsewhere on the page does not qualify. */
+export function fractionOf(a, b) {
+  const [number, item] = /^\d/.test(a.title) ? [a, b] : [b, a]
+  const n = Number(/^(\d{1,2})(?: \(number\))?$/.exec(number.title)?.[1])
+  const name = fractions[n - 2]
+  if (!name) return null
+  const pattern = new RegExp('\\b(?:(?:one|a|an)[ -](?:' + name + ')|1/' + n + ')(?= (?:of (?:a|an|the) |the )?(?:duration|length|size|value|weight|mass|volume|whole|unit|part|turn|beat|measure)\\b)', 'i')
+  for (const line of item.sentences.slice(0, 2)) {
+    const match = pattern.exec(line)
+    if (match && !/\b(?:not|never|roughly|about|approximately)\b/i.test(line)) {
+      return { article: item.title, ...quote(line, match), relation: 'Fraction' }
+    }
+  }
+  return null
+}
+
+const sales = /\b(?:sales|sold|selling|retailers?|marketing|merchandise|stocks?|inventory|brand recognition|product lines?)\b/i
+export function incidentalTrade(proof) {
+  return sales.test(passage(proof)) && !/\b(?:made from|used (?:to|for)|ingredient|invented|composed of)\b/i.test(passage(proof))
+}
+
+// Redirects help with search. An unlinked word still needs the right sense.
+// A qualified title such as a kind of animal or a philosophical concept
+// should not inherit every occurrence of its bare noun.
+export function uncertainSense(source, other, proof) {
+  if (proof.cost || proof.descriptive || proof.before.endsWith(': ')) return false
+  const key = proof.label.toLowerCase()
+  const name = base(other.title)
+  const plain = key === name || key === name + 's' || key === name + 'es'
+  if (plain && (other.description || other.links.length) && other.title.endsWith(')') && !topicOverlap(source, other).shared) {
+    const qualifier = other.title.match(/\(([^()]+)\)$/)?.[1]
+    return !qualifier || !passage(proof).toLowerCase().includes(qualifier.toLowerCase())
+  }
+  // A redirected verb in a list, caption or unrelated table is a
+  // particularly unreliable noun sense (e.g. a gait versus an activity).
+  if (!plain && !key.includes(' ') && name.endsWith('ing') && name.startsWith(key)
+    && !source.sentences.some(s => s.includes(passage(proof)))) return true
+  if (key.startsWith('the ') && key !== name && name.endsWith(' ' + key.slice(4))) {
+    const modifier = name.split(' ')[0]
+    const about = source.sentences.slice(0, 6).join(' ') + ' ' + passage(proof)
+    return !about.toLowerCase().includes(modifier) && !new RegExp('\\b' + escapePattern(key.slice(4)) + '[a-z]{2,}\\b', 'i').test(about)
+  }
+  return false
+}
+
+const TIME_ASIDE = /(?:since|during|around|by|from) (?:the )?(?:time|days|era|reign|age|period) of $/i
+const ROLE = /\b(?:known for|named (?:for|after)|born in|invented|played (?:the |a )?role|used (?:in|to|for|as)|responsible for|designed (?:for|to)|speciali[sz]es in|developed|based on|founded|discovered|composed|depicts|located in|consists of|made (?:of|from))\b/i
+
+/** Rerank only passages about an already verified subject. Never promote
+ * the strength of a link or change what it points at to improve the quote. */
+export function clearerProof(a, b, proof) {
+  if (!proof || proof.wikiquote || proof.related || proof.relation || proof.descriptive) return proof
+  const source = proof.article === a.title ? a : proof.article === b.title ? b : null
+  if (!source || !proof.label || !source.sentences.length) return proof
+  const other = source === a ? b : a
+  const label = proof.label
+  const main = base(other.title)
+  const original = passage(proof)
+  const shortened = original.includes('…')
+  const originalLead = source.sentences.slice(0, 3).includes(original)
+  const weak = TIME_ASIDE.test(proof.before) || !proof.before && !proof.after ||
+    /^See also: /.test(proof.before) || /\b(?:transitions between|sound of|campaign|tour in)\b/i.test(original)
+  // A list item or incidental reference may have a fuller explanation
+  // in the other direction. Require the exact name and a matching link.
+  if (weak && !source.title.endsWith(')') && base(source.title) !== main) {
+    const pattern = new RegExp('(?<![\\p{L}\\p{N}])' + escapePattern(source.title) + '(?![\\p{L}\\p{N}])', 'iu')
+    const mentions = other.sentences.filter(line => pattern.test(line))
+    for (const line of mentions) {
+      const match = pattern.exec(line)
+      const linked = other.links.some(link => link.target === source.title && link.label === match[0])
+      const phrase = line.toLowerCase().includes(main + ' ' + base(source.title))
+      if (!linked && !(phrase && !proof.before && !proof.after && match[0] === base(source.title))) continue
+      if (!ROLE.test(line) && !line.toLowerCase().includes(main) && !/\b(?:born|founded|opened)\b/i.test(line)) continue
+      return { ...proof, article: other.title, ...quote(line, match) }
+    }
+  }
+  if (base(a.title) === base(b.title) || main !== label.toLowerCase()) return proof
+  if (source.links.some(l => l.label === label && l.target !== other.title && !other.aliases.includes(l.target))) return proof
+  if (originalLead && !weak && !shortened) return proof
+  const labels = [label]
+  if (main.length > 3 && !other.title.endsWith(')')) {
+    labels.push('under' + main)
+  }
+  const pattern = new RegExp('(?<![\\p{L}\\p{N}])(?:' + labels.map(escapePattern).join('|') + ')(?![\\p{L}\\p{N}])', 'u')
+  let score = weak ? 0 : 5
+  let best = proof
+  for (const [i, line] of source.sentences.entries()) {
+    if (!line.includes(label) || line === original || line.length > 310) continue
+    const match = pattern.exec(line)
+    if (!match || TIME_ASIDE.test(line.slice(0, match.index))) continue
+    if (sales.test(line) || /\b(?:award|medal|honou?r|prize)\b/i.test(line)) continue
+    const rank = (i < 3 ? 4 : 0) + (ROLE.test(line) ? 4 : 0) + (line.toLowerCase().includes(base(source.title)) ? 2 : 0)
+      + (line.length < 170 ? 1 : 0)
+    if (rank > score) {
+      score = rank
+      best = { ...proof, ...quote(line, match) }
+    }
+  }
+  return best
+}
+// Only used to choose a more informative quote AFTER a connection passes.
+// Every explanation is a visible sentence from one of the two articles.
+const SUBJECTS = [
+  [/\bmathematics\b/i, /\b(?:mathematician|algebra|calculus|geometry|number theory)\b/i],
+  [/\bastronomy\b/i, /\b(?:astronomer|observatory|telescopes?|celestial objects)\b/i],
+  [/\bbiology\b/i, /\b(?:biologist|evolutionary biology|living organisms|cellular processes)\b/i],
+  [/\bpainting\b/i, /\b(?:painter|painted|paintings)\b/i],
+  [/\barchitecture\b/i, /\b(?:architect|architectural style|building design)\b/i],
+  [/\bwriting\b/i, /\b(?:author|novelist|writer|screenwriter)\b/i],
+  [/\bfilm\b/i, /\b(?:filmmaker|film director|cinematographer)\b/i],
+  [/\bmusic\b/i, /\b(?:musician|composer|songwriter|recording artist)\b/i],
+  [/\bphotography\b/i, /\b(?:photographer|photographic process)\b/i],
+  [/\bagriculture\b/i, /\b(?:agricultural production|cultivation of crops|farming)\b/i],
+  [/\bphysics\b/i, /\b(?:physicists?|fluid dynamics|fluid mechanics|thermodynamics|intermolecular|surface tension|gravitational forces?)\b/i],
+  [/\bchemistry\b/i, /\b(?:chemical reactions?|chemist|caramelization|oxidation|fermentation|polymeri[sz]ation|Maillard reaction)\b/i],
+  [/\bmedicine\b/i, /\b(?:medicinal|pharmaceuticals?|drug discovery|for medicine)\b/i],
+  [/\bgovernment\b/i, /\b(?:federal agency|agency of the|executive branch|head of state|head of government)\b/i],
+  [/\bnatural environment\b/i, /\b(?:natural ecosystems?|environmental (?:damage|concerns|impact|pollution))\b/i],
+  [/\btelevision show\b/i, /\b(?:television (?:series|programme|program|show)|miniseries)\b/i],
+  [/\bshoe\b/i, /\b(?:footwear|shoemaker|shoes|clogs)\b/i],
+  [/\bsound\b/i, /\b(?:vocals|vocal range|singing voice|vocal style|sound waves)\b/i],
+  [/\bentertainment\b/i, /\b(?:performing arts|performances? (?:for|in front of) (?:an |the )?audience)\b/i],
+  [/\bfood\b/i, /\b(?:food safety|food supply|food preparation)\b/i],
+]
+
+const originalDefinition = (article, proof) => proof.before.endsWith(': ') ||
+  article.sentences.slice(0, 3).includes(passage(proof))
+
+export function topicalProof(a, b, proof) {
+  if (!proof || proof.related || proof.wikiquote || proof.relation || proof.descriptive) return proof
+  const article = proof.article === a.title ? a : proof.article === b.title ? b : null
+  if (!article) return proof
+  const other = article === a ? b : a
+  // Prefer a role in the definition or a concrete example in the article
+  // being discussed. Don't replace an explicit statement with a passing use.
+  if (originalDefinition(article, proof) || proof.cost && !proof.isPassing &&
+    proof.before.length < 100 && !proof.before.startsWith('…')) return proof
+  for (const [subject, concepts] of SUBJECTS) {
+    for (const [topic, page] of [[a, b], [b, a]]) {
+      if (subject.exec(topic.title)?.[0].toLowerCase() !== topic.title.toLowerCase()) continue
+      for (const [i, line] of page.sentences.entries()) {
+        const match = concepts.exec(line)
+        if (!match || /\b(?:not|never|unlike)\b/.test(line)) continue
+        if (i >= 2 && (line.length > 220 || /^\p{Lu}/u.test(match[0]) || proof.cost)) continue
+        if (i >= 2 && page !== article && !/\b(?:mechanics|dynamics|intermolecular|reaction|ecosystems?|branch|safety)\b/i.test(line)) continue
+        return { ...proof, article: page.title, ...quote(line, match), relation: 'In context' }
+      }
+    }
+  }
+  if (proof.before === 'See also: ' && article.description?.toLowerCase().includes(other.title.toLowerCase())) {
+    return { article: article.title, before: '', label: article.description, after: '' }
+  }
+  return proof
+}
+
+// Phrases denoting a discipline are useful when the generic field name
+// is missing. Only a definition of the actual article can supply this cue.
+const fields = new Map([
+  ['music', /\bmusical (?:note|instrument|composition|notation|scale|genre|performance|ensemble|form|piece)\b/i],
+  ['mathematics', /\bmathematical (?:concept|operation|theorem|proof|function|model|symbol)\b/i],
+  ['chemistry', /\bchemical (?:reaction|element|compound|process|bond|equation)\b/i],
+  ['physics', /\bphysical (?:law|quantity|phenomenon|constant|theory)\b/i],
+  ['biology', /\bbiological (?:process|system|classification|science)\b/i],
+  ['astronomy', /\bastronomical (?:object|body|phenomenon|unit)\b/i],
+  ['art', /\bartistic (?:movement|technique|medium|style)\b/i],
+])
+export function fieldDefinition(source, other) {
+  const field = fields.get(other.title.toLowerCase())
+  if (!field) return null
+  for (const sentence of source.sentences.slice(0, 2)) {
+    const match = field.exec(sentence)
+    if (match && /\b(?:is|are|was|were) (?:an? |the )?(?:[\w-]+ ){0,3}$/.test(sentence.slice(0, match.index)) &&
+        !/\b(?:not|never|unlike)\b/i.test(sentence)) return { article: source.title, ...quote(sentence, match), relation: 'Field' }
+  }
+  return null
+}

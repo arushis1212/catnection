@@ -1,7 +1,9 @@
+import { checkSense } from './facts.js'
+import { fieldDefinition, topicalProof, clearerProof, fractionOf, incidentalTrade, uncertainSense } from './relationships.js'
 import { whyTooBroad } from './broad.js'
 import { contextualTarget, contextScore, dialogue, quantity, sharedExplanation, topicOverlap } from './evidence.js'
 import { findMention, findStrongMention, namesOf } from './mentions.js'
-import { pointsFor } from './points.js'
+import { scoreMove } from './points.js'
 import { buildGraph, canFinish } from './routes.js'
 import { escapePattern, findSharedLink, normalizeTitle, readArticle } from './wikitext.js'
 
@@ -45,7 +47,7 @@ function mention(page, other, find = findMention) {
   if (other.title.endsWith(')') && subject !== name && subject.split(' ').includes(name)
     && !topicOverlap(page, other).shared) return null
   const found = find(page, other)
-  return found && { article: page.title, ...found }
+  return found && !uncertainSense(page, other, found) ? { article: page.title, ...found } : null
 }
 
 const findLink = (a, b) => sentenceLink(a, b) || noteLink(a, b) || noteLink(b, a)
@@ -58,10 +60,25 @@ function finishTie(a, b) {
   const link = sentenceLink(a, b)
   if (canFinish(link)) return link
   const { shared, fraction } = topicOverlap(a, b)
-  if (link && shared >= 5 && fraction >= 0.05) return link
+  // A comparison with a third subject is still an aside even if the
+  // topics share many neighbours (e.g. unrelated animals and their fins).
+  const comparison = link && /\b(?:similar to|unlike|compared (?:with|to)|as (?:large|small|big) as) $/i.test(link.before)
+  if (link && !comparison && shared >= 5 && fraction >= 0.05) return link
   const related = shared >= 3 && fraction >= 0.02
   const strong = (source, other) => findStrongMention(source, other, related)
   return mention(a, b, strong) || mention(b, a, strong)
+}
+
+/** An ambiguous spelling can warrant a free retry, never acceptance. */
+function aliasCollision(source, other) {
+  const text = source.fullText.toLowerCase()
+  return other.aliases.some(alias => {
+    const name = alias.toLowerCase()
+    if (/^\w+ing [a-z]{5,}s$/.test(name)) {
+      return new RegExp('\\b[a-z]+ing ' + name.split(' ')[1] + '\\b').test(text)
+    }
+    return name.length > 5 && /ly$|ing (?:up|down|in|off|out|on)$/.test(name) && text.includes(name)
+  })
 }
 
 /** Decides whether a typed stop connects to where the player is now. */
@@ -90,12 +107,27 @@ export function createReferee(wiki) {
 
   const checked = new Map()
   const scripts = new Map()
+  const doubtful = new Set()
+  const pairKey = (a, b) => [a.title, b.title].sort().join('|')
+
+  // Use the same evidence for a typed and an automatic finish. Keep
+  // expensive fallback queries off the hot path for unrelated goals.
+  async function structured(a, b) {
+    if (!wiki.factFor) return null
+    try {
+      return await wiki.factFor(a.title, b.title)
+    } catch (error) {
+      if (error.name === 'AbortError') throw error
+      doubtful.add(pairKey(a, b))
+      return null
+    }
+  }
   async function findTie(a, b, finishing = false) {
     if (a.isMissing || b.isMissing) throw new Error('Wikipedia couldn’t load both articles. Try again.')
     const key = [a.title, b.title].sort().concat(finishing).join('|')
     if (checked.has(key)) return checked.get(key)
     const check = finishing ? finishTie : articleTie
-    let proof = check(a, b) || await characterTie(a, b, check)
+    let proof = fractionOf(a, b) || fieldDefinition(a, b) || fieldDefinition(b, a) || check(a, b) || await characterTie(a, b, check)
     if (!proof && !finishing) proof = await sharedTie(a, b)
     if (!proof && !finishing && wiki.dialogueFor) {
       for (const [work, other] of [[a, b], [b, a]]) {
@@ -105,6 +137,14 @@ export function createReferee(wiki) {
         if (proof) break
       }
     }
+    if (!proof && (!finishing || findLink(a, b))) proof = await structured(a, b)
+    if (!proof && !finishing) {
+      for (const [source, other] of [[a, b], [b, a]]) {
+        const match = findMention(source, other)
+        if (match && uncertainSense(source, other, match)) doubtful.add(pairKey(a, b))
+      }
+    }
+    proof = topicalProof(a, b, clearerProof(a, b, proof))
     checked.set(key, proof)
     return proof
   }
@@ -116,11 +156,15 @@ export function createReferee(wiki) {
       .filter(({ title }) => !first.has(title) && !second.has(title) && !whyTooBroad(title))
     for (const { title, text } of sources) {
       const proof = findSharedLink(text, first, second)
-      if (proof) return { article: title, ...proof }
+      if (!proof) continue
+      if (incidentalTrade(proof)) doubtful.add(pairKey(a, b))
+      else return { article: title, ...proof }
     }
     for (const { title, text } of sources) {
       const proof = sharedExplanation(text, a, b)
-      if (proof) return { article: title, ...proof }
+      if (!proof) continue
+      if (incidentalTrade(proof)) doubtful.add(pairKey(a, b))
+      else return { article: title, ...proof }
     }
     return null
   }
@@ -195,7 +239,21 @@ export function createReferee(wiki) {
     return { title, found: lookup.title, isExact: false }
   }
 
-  return async function judge(game, guess) {
+  // A word can belong to more than one field. Offer choices without
+  // awarding a stop until the player confirms and the evidence is checked.
+  async function choicesFor(current, page, game) {
+    const key = page.title.toLowerCase()
+    const candidates = [...new Set(page.links.map(l => l.target).filter(t =>
+      t.toLowerCase().startsWith(key + ' (') && !t.endsWith('(disambiguation)') &&
+      t !== game.to.title && t !== current.title && !whyTooBroad(t)))]
+    if (!candidates.length) return []
+    const others = await open(candidates.slice(0, 4))
+    return [page, ...new Set(others.filter(o => !o.isMissing && o.title !== page.title &&
+      (findLink(current, o) || topicOverlap(current, o).shared >= 3)))]
+      .map(o => ({ title: o.title, description: o.description ?? '' }))
+  }
+
+  return async function judge(game, guess, { confirmed = false } = {}) {
     const here = game.stops.at(-1)?.title ?? game.from.title
     const resolved = await resolveGuess(game, here, guess)
     const { found, isExact } = resolved
@@ -208,7 +266,7 @@ export function createReferee(wiki) {
     if (reason) return { kind: 'refused', title, reason }
     const [current, selected, end] = await open([here, title, game.to.title])
     let page = selected
-    if (!isDestination && isExact) {
+    if (!isDestination && isExact && !confirmed) {
       const preferred = contextualTarget(current, guess)
       if (preferred && preferred !== title && preferred !== end.title && !whyTooBroad(preferred)) {
         const [exact] = await open([preferred])
@@ -222,8 +280,13 @@ export function createReferee(wiki) {
         current.links.some(l => l.label.startsWith(title + ' ')) || await findTie(current, page))) {
       return { kind: 'refused', title, reason: 'weak' }
     }
+    if (!isDestination && !confirmed && isExact && title === selected.title && leg && !leg.cost &&
+        !leg.relation && !leg.descriptive && !leg.wikiquote && !findLink(current, page)) {
+      const choices = await choicesFor(current, page, game)
+      if (choices.length > 1) return { kind: 'choose', choices }
+    }
     if (leg?.article === current.title && isExact && !isDestination && /^[a-z]+$/i.test(title)
-      && !findLink(current, page) && !leg.descriptive && !leg.wikiquote && !leg.related && !leg.before.endsWith(': ')
+      && !findLink(current, page) && !leg.relation && !leg.descriptive && !leg.wikiquote && !leg.related && !leg.before.endsWith(': ')
       && current.links.length > 10 && page.links.length > 10 && !topicOverlap(current, page).shared) {
       const sense = await resolveSense(current, page, leg, end)
       if (!sense) return { kind: 'refused', title, reason: 'ambiguous' }
@@ -236,6 +299,7 @@ export function createReferee(wiki) {
         leg = articleTie(current, page)
       }
     }
+    if (!leg && (doubtful.has(pairKey(current, page)) || aliasCollision(current, page) || aliasCollision(page, current))) return { kind: 'refused', title, reason: 'uncertain' }
     if (!leg && isExact && !isDestination && !title.endsWith(')') && guess.toLowerCase() === title.toLowerCase()) {
       const alternatives = (await wiki.otherMeanings(title)).filter((meaning) => meaning !== title)
       const alternative = await pickMeaning(game, here, alternatives, guess)
@@ -244,8 +308,14 @@ export function createReferee(wiki) {
     if (!leg) return { kind: 'miss', title, here }
     if (isDestination) return { kind: 'arrival', title, arrival: leg }
 
+    if (!leg.cost && !leg.relation && !leg.descriptive && !leg.wikiquote && !leg.related &&
+        !topicOverlap(current, page).shared && await checkSense(current, page, leg)) {
+      return { kind: 'refused', title, reason: 'ambiguous' }
+    }
     const arrival = await findTie(page, end, true)
     const { image, description, views } = page.card ?? (await wiki.describe([title])).get(title)
-    return { kind: 'stop', stop: { title, image, description, points: pointsFor(views), leg }, arrival }
+    const previous = game.stops.length ? opened.get(game.stops.at(-2)?.title ?? game.from.title) : null
+    const score = scoreMove(current, page, leg, views, previous, end, arrival)
+    return { kind: 'stop', stop: { title, image, description, ...score, leg }, arrival }
   }
 }

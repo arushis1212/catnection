@@ -39,7 +39,8 @@ export function namesOf({ title, aliases, description = '' }, ownText) {
   const isOrdinary = isOrdinaryWord(name, description, ownText)
   // The bare word of "Cars (film)" usually means something else.
   const main = name === title || isOrdinary ? [name] : []
-  const all = [...main, ...aliases.filter((alias) => !alias.endsWith(')'))]
+  const all = [...main, ...aliases.filter(alias =>
+    !alias.endsWith(')') && !/(?:ically|ously|ively|ually|ially|icly|licly)$|^\w+ing (?:up|down|out|in|off|on|over|away|back)$/i.test(alias))]
     .filter((n) => USABLE_NAME.test(n) && !isIn(MISLEADING_WORDS, n))
   const asWritten = (names) => (isOrdinary ? names.flatMap((n) => [n, lowerFirst(n)]) : names)
   return { names: asWritten(all.filter((n) => !isEveryday(n))), everydayNames: asWritten(all.filter(isEveryday)) }
@@ -152,7 +153,19 @@ export function findMention(article, other) {
   return definingMention(clean, other.everydayNames) ?? descriptionMention(clean, other)
     ?? categoryTrait(clean, other)
     ?? findPassage(clean, other.names, 1) ?? repeatedMention(clean, other.everydayNames, false)
-    ?? qualifiedMention(clean, other)
+    ?? proceduralMention(clean, other)
+}
+
+// Two phrases can describe the same kind of directions. Require a redirect
+// AND a definition about instructions, not just a shared final noun.
+function proceduralMention(source, other) {
+  if (!other.aliases.some(alias => /^\w+ instructions$/i.test(alias))
+      || !/\binstruction(?:s| manual| guide)\b/i.test(other.sentences[0] ?? '')) return null
+  for (const sentence of source.sentences) {
+    const match = /\b(?:assembly|building|installation|setup|operating|repair|maintenance|cooking|care) instructions\b/i.exec(sentence)
+    if (match) return quote(source.original?.get(sentence) ?? sentence, match)
+  }
+  return null
 }
 
 // A classification can corroborate a trait but cannot supply the proof
@@ -166,21 +179,6 @@ function categoryTrait(article, other) {
   const line = article.sentences.find(t => t.includes(name + '-')) ?? article.sentences.find(t => pattern.test(t))
   const match = line && pattern.exec(line)
   return match && { ...quote(article.original?.get(line) ?? line, match), descriptive: true }
-}
-
-// A descriptive phrase may use a different modifier from a redirect,
-// e.g. "building instructions" and "operating instructions".
-function qualifiedMention(article, other) {
-  for (const alias of other.aliases) {
-    const [, noun] = /^[a-z]+ing ([a-z]{5,}s)$/i.exec(alias) ?? []
-    if (!noun || !article.fullText.includes(noun.toLowerCase())) continue
-    const pattern = new RegExp(`\\b[a-z]+ing ${noun.toLowerCase()}\\b`)
-    for (const line of article.sentences) {
-      const match = pattern.exec(line)
-      if (match) return quote(article.original?.get(line) ?? line, match)
-    }
-  }
-  return null
 }
 
 /** A short descriptive phrase can establish a property in a lead sentence. */

@@ -1,3 +1,5 @@
+import { examples } from './examples.js'
+
 const FIRST_DAY = Date.UTC(2026, 11, 24)
 const DAY_MS = 86_400_000
 
@@ -11,6 +13,13 @@ export const PAIRS = [
   ['Skateboarding', 'Vincent van Gogh'], ['Octopus', 'Hip-hop'], ['Lego', 'Joan of Arc'], ['Croissant', 'Bruce Lee'],
   ['Stonehenge', 'Nachos'], ['Rihanna', 'Penguin'],
 ]
+
+// Preserve the original dates. A second solution for a pair is a reveal,
+// not a second day on the calendar.
+for (const route of examples) {
+  const from = route[0], to = route.at(-1)
+  if (!PAIRS.some(([a, b]) => a === from && b === to)) PAIRS.push([from, to])
+}
 
 /** Day 1 is launch day. Uses the player's own calendar date, like other daily games. */
 export const dayNumber = (now = new Date()) =>

@@ -1,14 +1,16 @@
 # Catnection
 
-> Catnection is a free daily browser game. It gives you two things that seem to have nothing in common, like John F. Kennedy and matcha, and you name the things that connect them, one at a time. Wikipedia checks every link, and obscure answers score higher.
+> Catnection is a free daily browser game. It gives you two things that seem to have nothing in common, like John F. Kennedy and matcha, and you name the things that connect them, one at a time. Find surprising connections backed by Wikimedia sources.
 
 - Play at https://catnection.vercel.app/ on a phone or computer. There is no account, app or payment.
 - Everyone gets the same pair on the same date. The pair changes at midnight, local time.
+- Share a score without spoilers, or share your route to compare after a friend wins. The comparison link contains the article titles.
+- Direct Wikidata statements can confirm a relationship. A browser with an available on-device language model can flag a possible word mix-up for a free retry. It cannot approve a move or supply evidence.
 - The game checks Wikipedia links and mentions in either direction, including defining traits and evidence from other articles that discuss both subjects. Recurring dialogue on Wikiquote can support an intermediate stop. The game shows the passages behind each connection.
 - To finish, look for a defining trait, a direct fact such as a birthplace or creator, a link in the opening sentences, repeated discussion or links in both directions. A passing mention or a third article alone can only support an intermediate stop.
-- Each stop is worth 10 to 100 points. The fewer people look it up on Wikipedia, the more it is worth. The score is the average of the stops.
+- Each stop is worth 10 to 100 points. Distinctive bridges earn more than obvious links. A win combines 70% of the average with 30% of the best stop and a five-point bonus for up to five photos, capped at 100. A direct win earns 10.
 - Countries, US states, big cities and dates are refused, because they connect to everything.
-- Players get 45 seconds a photo, up to five photos, and three kittens as lives. A wrong guess or running out of time sends a kitten to sleep.
+- Players get 45 seconds a photo and three kittens as lives. Only the optional sprint limits play to five photos. A wrong guess or running out of time sends a kitten to sleep.
 - Peace mode has no timer, no photo limit and no way to lose, so players can keep going until the two things connect. A lost game can be carried on in peace mode. It does not count toward the daily streak.
 - Players can also play a random pair, make their own pair, or send someone a pair as a challenge.
 - Catnection is not affiliated with Wikipedia, the Wikimedia Foundation or Krillion.

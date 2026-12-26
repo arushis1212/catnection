@@ -150,3 +150,31 @@ footer { max-width: 740px; margin: 28px auto 0; padding: 8px 16px; border-radius
   #guess .go { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* The same paper and pencil palette carries through to the recap. */
+#sprint { color: var(--rose); background: none; border: 0; text-decoration: underline; text-underline-offset: 4px; padding: 12px; font-weight: bold; }
+#choices button { display: block; width: 100%; margin-top: 8px; padding: 12px; text-align: left; border: 2px solid var(--tan); background: white; border-radius: 14px; }
+#choices button:hover { background: var(--butter); }
+.highlight, .compare { margin: 20px 0; background: #ffedb6; border-radius: 18px 23px; padding: 16px 20px; text-align: left; overflow-wrap: anywhere; }
+.highlight > b, .compare > b { color: #983b45; display: block; font-size: 16px; margin-bottom: 6px; }
+.compare { background: #e6edcf; }
+.compare p { margin-bottom: 12px; }
+.proof { list-style: none; padding: 0; }
+.proof h3 { line-height: 1.2; margin-bottom: 6px; }
+.proof mark { background: white; color: inherit; border-radius: 5px; padding: 0 3px; }
+.proof small { display: block; margin-top: 6px; color: var(--soft); }
+.encore span { display: block; margin: 6px auto; font: 18px/1.4 Delius, cursive; }
+#done details { text-align: left; margin-top: 14px; overflow-wrap: anywhere; }
+#done summary { font-size: 18px; }
+#steps li { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .cheer { animation: cheer .65s ease-out; }
+  @keyframes cheer { 35% { transform: translateY(-17px) rotate(4deg); } 65% { transform: rotate(-3deg); } }
+  .highlight, #steps li:first-child { animation: develop .4s ease-out; }
+  @keyframes develop { from { opacity: .3; transform: translateY(5px); } }
+}
+
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; max-width: 370px; margin: 10px auto 4px; font-size: 13px; }
+.week b { display: block; background: #fff4df; border-radius: 6px; padding: 4px 0; font-size: 16px; }
+.week .won { background: var(--sage); }
+.week span:last-child b { box-shadow: inset 0 0 0 2px var(--wood); }

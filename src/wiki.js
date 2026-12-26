@@ -1,3 +1,4 @@
+import { exactFact } from './facts.js'
 import { extractLinks, firstLinks, normalizeTitle } from './wikitext.js'
 
 const API = 'https://en.wikipedia.org/w/api.php'
@@ -194,5 +195,12 @@ export function createWiki({ fetchFn = (...args) => fetch(...args), signal, wait
     return contentOf(response.query?.pages?.find(p => p.title === title))
   }
 
-  return { lookup, resolve, otherMeanings, fetchPages, linkingTo, sharedSources, describe, suggest, dialogueFor }
+  async function factFor(a, b) {
+    const params = new URLSearchParams({ action: 'wbgetentities', format: 'json', origin: '*',
+      sites: 'enwiki', titles: [a, b].join('|'), props: 'claims|sitelinks', sitefilter: 'enwiki' })
+    const data = await withPatience(ask('https://www.wikidata.org/w/api.php?' + params), Math.min(4000, patience))
+    return exactFact(data.entities ?? {}, a, b)
+  }
+
+  return { factFor, lookup, resolve, otherMeanings, fetchPages, linkingTo, sharedSources, describe, suggest, dialogueFor }
 }

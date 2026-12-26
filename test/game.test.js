@@ -32,8 +32,8 @@ test('three misses lose the game and never change the original', () => {
   assert.equal(start.lives, 3)
 })
 
-test('running out of line loses the game', () => {
-  const game = Array.from({ length: MAX_STOPS }).reduce((g, _, i) => addStop(g, stop(`S${i}`)), fresh())
+test('running out of line loses a sprint', () => {
+  const game = Array.from({ length: MAX_STOPS }).reduce((g, _, i) => addStop(g, stop(`S${i}`)), { ...fresh(), sprint: true })
   assert.equal(game.status, 'lost')
 })
 

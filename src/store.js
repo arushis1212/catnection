@@ -2,6 +2,7 @@ import { inPeace, isGame, lineOf } from './game.js'
 
 const GAME_KEY = 'catnection:daily'
 const STATS_KEY = 'catnection:stats'
+const WEEK_KEY = 'catnection:week'
 const PEACE_KEY = 'catnection:peace'
 const MAX_PEACEFUL = 10
 const NO_STATS = { streak: 0, lastWin: 0, best: 0 }
@@ -37,6 +38,7 @@ export function loadDaily(day) {
 
 /** Saves unless today's game already ended in another tab. Returns whether it counted. */
 export function saveDaily(day, game) {
+  if (read(GAME_KEY)?.day > day) return false
   const saved = loadDaily(day)
   const isAlreadyOver = saved !== null && saved.status !== 'playing'
   if (!isAlreadyOver) write(GAME_KEY, { day, game })
@@ -61,7 +63,16 @@ export function recordWin(day, score) {
   if (day < stats.lastWin) return stats
   const updated = { streak: nextStreak(stats, day), lastWin: day, best: Math.max(stats.best, score) }
   write(STATS_KEY, updated)
+  write(WEEK_KEY, [...recentWins(day).filter(win => win.day !== day), { day, score }])
   return updated
+}
+
+// Keep only a week of scores on this device. No article titles or guesses.
+export function recentWins(day) {
+  const wins = read(WEEK_KEY)
+  if (!Array.isArray(wins)) return []
+  return wins.filter(win => Number.isInteger(win?.day) && win.day > day - 7 && win.day <= day &&
+    Number.isFinite(win.score) && win.score >= 0 && win.score <= 100)
 }
 
 function loadPeacefulLines() {

@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id)
 
 export const ui = Object.fromEntries([
   'daily', 'random', 'custom', 'lives', 'mascot', 'ready', 'start', 'peace', 'clock', 'seconds', 'hurry', 'title', 'tag', 'line', 'guess', 'ask', 'stop', 'ideas', 'say', 'tools', 'undo', 'peek',
-  'done', 'steps', 'pair', 'from', 'to', 'rules',
+  'choices', 'welcome', 'sprint', 'done', 'steps', 'pair', 'from', 'to', 'rules',
 ].map((id) => [id, $(id)]))
 ui.peg = ui.guess.querySelector('button')
 
@@ -41,6 +41,8 @@ export function clearBoard() {
   ui.clock.hidden = true
   ui.tools.hidden = true
   ui.done.hidden = true
+  ui.choices.hidden = true
+  ui.choices.replaceChildren()
   ui.steps.replaceChildren()
   ui.ideas.replaceChildren()
   ui.tag.textContent = ''

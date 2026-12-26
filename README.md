@@ -1,17 +1,19 @@
 # Catnection
 
 Catnection is a free daily browser game with kittens. Get from one thing to another, like JFK to matcha, by naming what connects them, with Wikipedia as the referee.
-The more obscure your stops, the higher your score.
+Surprising connections, a standout move and a short route can all boost your score.
 
 **Play it:** https://catnection.vercel.app
 
 ## How it works
 
 - Everyone gets the same pair each day. You can also play a random pair, or make your own and share the link.
+- Share a score without spoilers, or share your route to compare after a friend wins. The comparison link contains the article titles.
+- Direct Wikidata statements can confirm a relationship. A browser with an available on-device language model can flag a possible word mix-up for a free retry. It cannot approve a move or supply evidence.
 - The referee checks links, names, defining traits and articles that explain how both subjects relate. It uses the current article’s link labels and context to choose between meanings. Recurring dialogue on the matching Wikiquote page can support an intermediate stop.
 - The final connection needs stronger evidence. A defining trait, a direct fact such as a birthplace or creator, an opening link, repeated discussion or links in both directions can win the game. This applies whether the game finishes automatically or you type the destination.
-- Points come from how rarely people look a stop up. Countries, states, big cities and dates don't count.
-- You get 45 seconds a photo, five photos and three kittens. A wrong guess sends a kitten to sleep.
+- Each stop earns 10–100 points. Obvious links and shared topics lower the score, while unexpected bridges can earn more. Article popularity contributes up to 25 points. A win combines 70% of the average with 30% of the best move, plus five points for up to five photos (capped at 100). A direct win earns 10. Countries, states, big cities and dates don't count.
+- You get three kittens and 45 seconds per photo. Only the optional sprint limits you to five photos. A wrong guess sends a kitten to sleep.
 - Or play in peace, with no timer, no photo limit and no way to lose. You can also carry on in peace after losing.
 
 ## Run it yourself
@@ -19,7 +21,8 @@ The more obscure your stops, the higher your score.
 There is nothing to install or build.
 
 - `npm start`, then open http://localhost:4173
-- `npm test` runs the tests
+- `npm test` runs the offline tests.
+- `node scripts/replay.mjs` checks the sample games against live Wikimedia data. Add route numbers to check a subset, e.g. `node scripts/replay.mjs 3 17`. Each JSON line reports one move, continuing from the intended title even if a previous move failed. In `scripts/routes.json`, K means keep, P means review the explanation, A means recover a missed link, R means reject the original evidence and C means check which meaning was intended. Review replacement evidence by hand. The examples used for post-game reveals never enter the referee.
 
 Everything pushed to `main` goes live on Vercel by itself. Uploading the files to Vercel by hand also works, but leaves out its visitor counter.
 
